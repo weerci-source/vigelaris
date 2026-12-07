@@ -1,0 +1,11 @@
+[package]
+name = "core-api"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-models.workspace = true
+core-ports.workspace = true
+serde.workspace = true
+uuid.workspace = true

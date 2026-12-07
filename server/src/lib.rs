@@ -1,0 +1,157 @@
+use std::{net::SocketAddr, sync::Arc};
+
+use adapter_mock::MockCameraProvider;
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Request, State, rejection::JsonRejection},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{delete, get},
+};
+use core_api::{
+    AddCamera, CameraRegistry,
+    response::{ApiError, DispatchResponse},
+};
+use core_models::{CameraId, error::CoreError, keys};
+use tower_http::cors::CorsLayer;
+use uuid::Uuid;
+
+pub const ADDRESS: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 4317);
+const HOST: &str = "127.0.0.1:4317";
+const ORIGINS: [&str; 3] = [
+    "http://127.0.0.1:1420",
+    "tauri://localhost",
+    "http://tauri.localhost",
+];
+
+pub fn mock_router() -> Router {
+    router(CameraRegistry::new(
+        MockCameraProvider::cameras(),
+        MockCameraProvider,
+    ))
+}
+
+pub fn router(registry: CameraRegistry) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(ORIGINS.map(HeaderValue::from_static))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE]);
+
+    Router::new()
+        .route("/api/v1/cameras", get(list).post(add))
+        .route("/api/v1/cameras/{id}", delete(remove))
+        .fallback(|| async {
+            failure(
+                StatusCode::NOT_FOUND,
+                CoreError::validation(keys::api::NOT_FOUND),
+            )
+        })
+        .method_not_allowed_fallback(|| async {
+            failure(
+                StatusCode::METHOD_NOT_ALLOWED,
+                CoreError::validation(keys::api::METHOD_NOT_ALLOWED),
+            )
+        })
+        .with_state(Arc::new(registry))
+        .layer(DefaultBodyLimit::max(4096))
+        .layer(cors)
+        .layer(middleware::from_fn(local_request))
+}
+
+async fn local_request(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let host_ok = headers.get(header::HOST).is_some_and(|host| host == HOST);
+    let origin_ok = headers
+        .get(header::ORIGIN)
+        .is_none_or(|origin| ORIGINS.iter().any(|allowed| origin == *allowed));
+
+    if !host_ok || !origin_ok {
+        return failure(
+            StatusCode::FORBIDDEN,
+            CoreError::validation(keys::api::FORBIDDEN),
+        );
+    }
+
+    let mut response = next.run(request).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn list(State(registry): State<Arc<CameraRegistry>>) -> Response {
+    match registry.list() {
+        Ok(cameras) => Json(DispatchResponse::ok(cameras)).into_response(),
+        Err(error) => failure(StatusCode::INTERNAL_SERVER_ERROR, error),
+    }
+}
+
+async fn add(
+    State(registry): State<Arc<CameraRegistry>>,
+    input: Result<Json<AddCamera>, JsonRejection>,
+) -> Response {
+    let Json(input) = match input {
+        Ok(input) => input,
+        Err(error) => {
+            let status = error.status();
+            let key = match status {
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => keys::api::JSON_REQUIRED,
+                StatusCode::PAYLOAD_TOO_LARGE => keys::api::BODY_TOO_LARGE,
+                _ => keys::api::INVALID_BODY,
+            };
+            return failure(status, CoreError::parse(key));
+        }
+    };
+
+    match registry.add(input) {
+        Ok(camera) => (StatusCode::CREATED, Json(DispatchResponse::ok(camera))).into_response(),
+        Err(error) => registry_failure(error),
+    }
+}
+
+async fn remove(
+    State(registry): State<Arc<CameraRegistry>>,
+    id: Result<Path<Uuid>, axum::extract::rejection::PathRejection>,
+) -> Response {
+    let Ok(Path(id)) = id else {
+        return failure(
+            StatusCode::BAD_REQUEST,
+            CoreError::parse(keys::api::INVALID_ID),
+        );
+    };
+
+    match registry.remove(CameraId::from_uuid(id)) {
+        Ok(()) => Json(DispatchResponse::ok(())).into_response(),
+        Err(error) => registry_failure(error),
+    }
+}
+
+fn registry_failure(error: CoreError) -> Response {
+    use core_models::error::ErrorCode;
+
+    let status = match error.code() {
+        ErrorCode::ValidationError => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::CameraError if error.key() == keys::camera::NOT_FOUND => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    failure(status, error)
+}
+
+fn failure(status: StatusCode, error: CoreError) -> Response {
+    let request_id = Uuid::new_v4();
+    let key = error.key();
+    if let Some(message) = error.technical_message() {
+        eprintln!(
+            "request_id={request_id} status={status} key={key} at {}: {message}",
+            error.location()
+        );
+    } else {
+        eprintln!("request_id={request_id} status={status} key={key}");
+    }
+
+    let mut api = ApiError::from(&error);
+    api.request_id = Some(request_id);
+    (status, Json(DispatchResponse::<()>::err(api))).into_response()
+}

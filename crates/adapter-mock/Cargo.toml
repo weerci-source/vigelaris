@@ -1,0 +1,10 @@
+[package]
+name = "adapter-mock"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-models.workspace = true
+core-ports.workspace = true
+uuid.workspace = true

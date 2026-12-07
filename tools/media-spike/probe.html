@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ay4n2fO/VqQ6Rtj7Nc68eJLhoDeA5Mlgt38FeBDVo6k='; media-src file:; base-uri 'none'; form-action 'none'">
+  <title>Vigelaris · Проверка видео</title>
+</head>
+<body>
+  <h1>Проверка синтетического видео</h1>
+  <p>Запустите каждый файл. Проверка фиксирует завершение воспроизведения и, если движок сообщает эти данные, первый показанный кадр и счётчики кадров.</p>
+  <section aria-labelledby="heading-h264">
+    <h2 id="heading-h264">H.264 / AVC</h2>
+    <video src="single-h264.mp4" data-codec="avc1" width="320" muted playsinline preload="none" aria-labelledby="heading-h264"></video>
+    <p><button type="button" aria-describedby="status-h264">Проверить H.264</button></p>
+    <p id="status-h264" role="status"></p>
+  </section>
+  <section aria-labelledby="heading-h265">
+    <h2 id="heading-h265">H.265 / HEVC</h2>
+    <video src="single-h265.mp4" data-codec="hvc1" width="320" muted playsinline preload="none" aria-labelledby="heading-h265"></video>
+    <p><button type="button" aria-describedby="status-h265">Проверить H.265</button></p>
+    <p id="status-h265" role="status"></p>
+  </section>
+  <script>
+    for (const section of document.querySelectorAll('section')) {
+      const video = section.querySelector('video')
+      const button = section.querySelector('button')
+      const status = section.querySelector('[role=status]')
+      const declared = video.canPlayType(`video/mp4; codecs="${video.dataset.codec}"`)
+      const hint = `canPlayType: ${declared || 'нет ответа о поддержке'}`
+      const playbackErrors = {
+        1: 'воспроизведение прервано',
+        2: 'ошибка чтения файла',
+        3: 'ошибка декодирования',
+        4: 'формат или файл недоступен',
+      }
+      status.textContent = hint
+
+      let started
+      let firstFrame
+      let frameCallback
+      let timer
+
+      function finish(result) {
+        clearTimeout(timer)
+        if (frameCallback !== undefined) video.cancelVideoFrameCallback(frameCallback)
+        frameCallback = undefined
+        status.textContent = `${hint}. ${result}`
+        button.disabled = false
+      }
+
+      video.addEventListener('ended', () => {
+        const quality = video.getVideoPlaybackQuality?.()
+        const frameCount = quality
+          ? ` Всего кадров ${quality.totalVideoFrames}, пропущено ${quality.droppedVideoFrames}.`
+          : ''
+        const first = firstFrame === undefined
+          ? ''
+          : ` Первый показанный кадр через ${Math.round(firstFrame)} мс.`
+        finish(`Воспроизведение завершилось (${video.currentTime.toFixed(2)} с).${first}${frameCount}`)
+      })
+
+      video.addEventListener('error', () => {
+        if (button.disabled) finish(`Ошибка: ${playbackErrors[video.error?.code] ?? 'неизвестная причина'}.`)
+      })
+
+      function scheduleTimeout(milliseconds) {
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          video.pause()
+          finish('Воспроизведение не завершилось за отведённое время.')
+        }, milliseconds)
+      }
+
+      video.addEventListener('loadedmetadata', () => {
+        if (button.disabled && Number.isFinite(video.duration)) {
+          scheduleTimeout(Math.max(10000, 3000 + video.duration * 1000))
+        }
+      })
+
+      button.addEventListener('click', async () => {
+        button.disabled = true
+        status.textContent = `${hint}. Воспроизведение…`
+        video.load()
+        firstFrame = undefined
+        started = performance.now()
+        scheduleTimeout(10000)
+        frameCallback = video.requestVideoFrameCallback?.(now => { firstFrame = now - started })
+        try {
+          await video.play()
+        } catch {
+          if (button.disabled) finish(`Не удалось начать: ${playbackErrors[video.error?.code] ?? 'воспроизведение недоступно'}.`)
+        }
+      })
+    }
+  </script>
+</body>
+</html>

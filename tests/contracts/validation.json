@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "error": {
+    "key": "validation_camera_name_too_long",
+    "code": "ValidationError",
+    "severity": "warning",
+    "args": ["80"],
+    "request_id": "2e0312f8-0a7e-4084-bf76-13933d73ec18"
+  }
+}

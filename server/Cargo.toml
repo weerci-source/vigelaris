@@ -1,0 +1,18 @@
+[package]
+name = "vigelaris-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+adapter-mock.workspace = true
+core-api.workspace = true
+core-models.workspace = true
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tower-http = { version = "0.6", features = ["cors"] }
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tower = { version = "0.5", features = ["util"] }

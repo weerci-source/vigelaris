@@ -1,0 +1,8 @@
+[package]
+name = "core-ports"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-models.workspace = true

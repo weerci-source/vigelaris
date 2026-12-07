@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light;
+  --color-bg: #f3f3f3;
+  --color-nav: #ebebeb;
+  --color-surface: #fff;
+  --color-control: #fafafa;
+  --color-hover: #e7e7e7;
+  --color-text: #1b1b1b;
+  --color-muted: #505050;
+  --color-border: #cecece;
+  --color-control-border: #838383;
+  --color-accent: #0067c0;
+  --color-accent-hover: #0059a4;
+  --color-on-accent: #fff;
+  --color-accent-subtle: #dceefe;
+  --color-success: #16653c;
+  --color-warning: #744700;
+  --color-danger: #a4262c;
+  --color-danger-hover: #842127;
+  --color-on-danger: #fff;
+  --color-scrim: rgb(0 0 0 / 44%);
+
+  --color-preview: #181f29;
+  --color-preview-glow: #263648;
+  --color-preview-text: #d4dfeb;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 8%);
+  --shadow-flyout: 0 12px 40px rgb(0 0 0 / 24%);
+
+  --font-family: 'Segoe UI', system-ui, sans-serif;
+  --font-small: 0.875rem;
+  --font-body: 1rem;
+  --font-subtitle: 1.25rem;
+  --font-title: 2rem;
+  --weight-semibold: 600;
+  --control-size: 2.75rem;
+  --focus-width: 2px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #202020;
+  --color-nav: #191919;
+  --color-surface: #292929;
+  --color-control: #323232;
+  --color-hover: #414141;
+  --color-text: #f5f5f5;
+  --color-muted: #c3c3c3;
+  --color-border: #4a4a4a;
+  --color-control-border: #959595;
+  --color-accent: #60cdff;
+  --color-accent-hover: #8bdcff;
+  --color-on-accent: #072032;
+  --color-accent-subtle: #243f52;
+  --color-success: #8de0ad;
+  --color-warning: #ffd289;
+  --color-danger: #ffabae;
+  --color-danger-hover: #ffcacb;
+  --color-on-danger: #350e10;
+}

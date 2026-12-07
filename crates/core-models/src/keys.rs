@@ -1,0 +1,30 @@
+pub const INTERNAL: &str = "internal_error";
+pub const UNKNOWN: &str = "unknown_error";
+
+pub mod validation {
+    pub const NAME_REQUIRED: &str = "validation_camera_name_required";
+    pub const NAME_TOO_LONG: &str = "validation_camera_name_too_long";
+    pub const NAME_INVALID: &str = "validation_camera_name_invalid";
+}
+
+pub mod camera {
+    pub const NOT_FOUND: &str = "camera_not_found";
+}
+
+pub mod api {
+    pub const INVALID_ID: &str = "api_invalid_camera_id";
+    pub const INVALID_BODY: &str = "api_invalid_body";
+    pub const BODY_TOO_LARGE: &str = "api_body_too_large";
+    pub const JSON_REQUIRED: &str = "api_json_required";
+    pub const NOT_FOUND: &str = "api_not_found";
+    pub const METHOD_NOT_ALLOWED: &str = "api_method_not_allowed";
+    pub const FORBIDDEN: &str = "api_forbidden";
+}
+
+pub mod client {
+    pub const NETWORK: &str = "client_network_error";
+    pub const TIMEOUT: &str = "client_timeout";
+    pub const ABORTED: &str = "client_aborted";
+    pub const MALFORMED_RESPONSE: &str = "client_malformed_response";
+    pub const INTERNAL: &str = "client_internal_error";
+}

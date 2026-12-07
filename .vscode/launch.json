@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Vigelaris · Rust mock-сервер",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "--locked", "-p", "vigelaris-server"],
+        "filter": { "name": "vigelaris-server", "kind": "bin" }
+      },
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Vigelaris · Rust Tauri",
+      "type": "lldb",
+      "request": "launch",
+      "preLaunchTask": "Vigelaris · Собрать web-клиент",
+      "cargo": {
+        "args": ["build", "--locked", "-p", "vigelaris-tauri", "--features", "custom-protocol"],
+        "filter": { "name": "vigelaris-tauri", "kind": "bin" }
+      },
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Vigelaris · Svelte в Firefox",
+      "type": "firefox",
+      "request": "launch",
+      "preLaunchTask": "Vigelaris · Запустить web-клиент",
+      "url": "http://127.0.0.1:1420/",
+      "webRoot": "${workspaceFolder}/client"
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { addCamera, listCameras, removeCamera } from '../.test-build/core/cameras.js'
+import { translateError } from '../.test-build/core/i18n.js'
+import { ApiCallError, toApiError } from '../.test-build/core/transport.js'
+
+async function read(path) {
+  return readFile(new URL(path, import.meta.url), 'utf8')
+}
+
+const cameras = JSON.parse(await read('../../tests/contracts/cameras.json'))
+const validation = JSON.parse(await read('../../tests/contracts/validation.json'))
+
+test('accepts the Rust camera snapshot and uses the versioned API', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:4317/api/v1/cameras')
+    assert.equal(options.credentials, 'omit')
+    return Response.json(cameras)
+  })
+  const snapshot = await listCameras()
+  assert.equal(snapshot.length, 4)
+  assert.equal(snapshot[2].connection, 'offline')
+  assert.equal(snapshot[0].capabilities.live_video, false)
+})
+
+test('creates and removes by stable ID', async t => {
+  const camera = cameras.data[0]
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'POST') {
+      assert.equal(options.headers['Content-Type'], 'application/json')
+      assert.deepEqual(JSON.parse(options.body), { name: camera.name })
+      return Response.json({ ok: true, data: camera }, { status: 201 })
+    }
+    assert.equal(options.method, 'DELETE')
+    assert.ok(url.endsWith(`/cameras/${camera.id}`))
+    return Response.json({ ok: true, data: null })
+  })
+  assert.deepEqual(await addCamera(camera.name), camera)
+  assert.equal(await removeCamera(camera.id), null)
+})
+
+test('preserves API errors and translates arguments in both languages', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json(validation, { status: 422 }))
+  await assert.rejects(addCamera('я'.repeat(81)), error => {
+    assert.ok(error instanceof ApiCallError)
+    assert.equal(error.status, 422)
+    const api = toApiError(error)
+    assert.deepEqual(api, validation.error)
+    assert.match(translateError(api, 'ru'), /не более 80/)
+    assert.match(translateError(api, 'en'), /at most 80/)
+    return true
+  })
+})
+
+test('distinguishes malformed HTTP 500 and proper API error from network', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('technical', { status: 500 }))
+  await assert.rejects(listCameras(), { status: 500, api: { key: 'client_malformed_response', code: 'ParseError', severity: 'error', args: [] } })
+
+  const api = { key: 'internal_error', code: 'InternalError', severity: 'critical', args: [] }
+  fetch.mock.mockImplementation(async () => Response.json({ ok: false, error: api }, { status: 500 }))
+  await assert.rejects(listCameras(), { status: 500, api })
+
+  fetch.mock.mockImplementation(async () => { throw new TypeError('secret') })
+  await assert.rejects(listCameras(), error => toApiError(error).key === 'client_network_error')
+})
+
+test('cancellation and timeout keep different keys', async t => {
+  t.mock.method(globalThis, 'fetch', async (_, { signal }) => {
+    signal.throwIfAborted()
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+
+  const cancelled = new AbortController()
+  cancelled.abort()
+  await assert.rejects(listCameras(cancelled.signal), error => toApiError(error).key === 'client_aborted')
+
+  const setTimer = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) =>
+    setTimer(callback, delay === 8000 ? 1 : delay, ...args))
+  await assert.rejects(listCameras(), error => toApiError(error).key === 'client_timeout')
+})
+
+test('missing translations and unexpected errors use safe text', async () => {
+  for (const language of ['ru', 'en']) {
+    const dictionary = JSON.parse(await read(`../src/locales/${language}.json`))
+    const keyCatalog = await read('../../crates/core-models/src/keys.rs')
+    const keys = Array.from(keyCatalog.matchAll(/= "([a-z_]+)";/g), match => match[1])
+    for (const key of keys) assert.ok(dictionary[key], `${language}: ${key}`)
+    for (const key of ['private-token', 'constructor', '__proto__']) {
+      assert.equal(translateError({ ...validation.error, key }, language), dictionary.unknown_error)
+    }
+    assert.equal(translateError({ ...validation.error, args: [] }, language), dictionary.unknown_error)
+    assert.equal(translateError(toApiError(new Error('private-path')), language), dictionary.client_internal_error)
+  }
+})

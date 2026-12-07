@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "data": [
+    { "id": "00000000-0000-0000-0000-000000000001", "name": "Mock 01", "connection": "online", "capabilities": { "live_video": false } },
+    { "id": "00000000-0000-0000-0000-000000000002", "name": "Mock 02", "connection": "connecting", "capabilities": { "live_video": false } },
+    { "id": "00000000-0000-0000-0000-000000000003", "name": "Mock 03", "connection": "offline", "capabilities": { "live_video": false } },
+    { "id": "00000000-0000-0000-0000-000000000004", "name": "Mock 04", "connection": "reconnecting", "capabilities": { "live_video": false } }
+  ]
+}

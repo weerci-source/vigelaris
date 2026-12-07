@@ -1,0 +1,9 @@
+{
+  "rust-analyzer.check.command": "clippy",
+  "rust-analyzer.check.allTargets": true,
+  "typescript.tsdk": "client/node_modules/typescript/lib",
+  "files.exclude": {
+    "**/.test-build": true,
+    "**/target": true
+  }
+}

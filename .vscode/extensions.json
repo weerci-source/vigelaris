@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "svelte.svelte-vscode",
+    "vadimcn.vscode-lldb",
+    "firefox-devtools.vscode-firefox-debug"
+  ]
+}

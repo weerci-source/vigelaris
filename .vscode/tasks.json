@@ -1,0 +1,100 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Vigelaris · Запустить mock-сервер",
+      "type": "process",
+      "command": "cargo",
+      "args": ["run", "--locked", "-p", "vigelaris-server"],
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Vigelaris · Запустить web-клиент",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "dev"],
+      "options": {
+        "cwd": "${workspaceFolder}/client",
+        "env": { "NO_COLOR": "1" }
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": {
+          "regexp": "^(.*):(\\d+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^> vite\\s*$",
+          "endsPattern": "Local:.*http://127\\.0\\.0\\.1:1420/"
+        }
+      }
+    },
+    {
+      "label": "Vigelaris · Запустить Tauri",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "tauri", "--", "dev", "--", "--locked"],
+      "options": { "cwd": "${workspaceFolder}/client" },
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Vigelaris · Тесты Rust",
+      "type": "process",
+      "command": "cargo",
+      "args": ["test", "--locked"],
+      "problemMatcher": ["$rustc"],
+      "group": "test"
+    },
+    {
+      "label": "Vigelaris · Тесты Svelte и TypeScript",
+      "type": "shell",
+      "command": "npm",
+      "args": ["test"],
+      "options": { "cwd": "${workspaceFolder}/client" },
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "Vigelaris · Все тесты",
+      "dependsOn": ["Vigelaris · Тесты Rust", "Vigelaris · Тесты Svelte и TypeScript"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Vigelaris · Проверить синтетическое видео",
+      "type": "process",
+      "command": "python3",
+      "args": ["-B", "tools/media-spike/run.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Vigelaris · Clippy",
+      "type": "process",
+      "command": "cargo",
+      "args": ["clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Vigelaris · Проверить Svelte",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "check"],
+      "options": { "cwd": "${workspaceFolder}/client" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Vigelaris · Собрать web-клиент",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "build"],
+      "options": { "cwd": "${workspaceFolder}/client" },
+      "problemMatcher": []
+    }
+  ]
+}
