@@ -20,9 +20,11 @@ use uuid::Uuid;
 mod live;
 mod mjpeg;
 mod preview;
+mod setup;
 
 pub use live::{live_router, live_router_with_mjpeg};
 pub use preview::load_clip;
+pub use setup::desktop_router;
 
 pub const ADDRESS: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 4317);
@@ -52,13 +54,34 @@ pub fn synthetic_router(clip: Arc<[u8]>) -> Router {
 pub fn router(registry: CameraRegistry) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(ORIGINS.map(HeaderValue::from_static))
-        .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::DELETE,
+            Method::PUT,
+        ])
         .allow_headers([header::CONTENT_TYPE, header::RANGE]);
 
     Router::new()
         .route("/api/v1/cameras", get(list).post(add))
         .route("/api/v1/cameras/{id}", delete(remove))
         .route("/api/v1/cameras/{id}/preview", get(preview::describe))
+        .route("/api/v1/setup", get(setup::describe).put(setup::network))
+        .route("/api/v1/setup/streams", get(setup::streams))
+        .route(
+            "/api/v1/setup/streams/import",
+            axum::routing::post(setup::import),
+        )
+        .route("/api/v1/setup/cameras", axum::routing::post(setup::create))
+        .route(
+            "/api/v1/setup/cameras/{id}",
+            delete(setup::remove).put(setup::update),
+        )
+        .route(
+            "/api/v1/setup/cameras/{id}/check",
+            axum::routing::post(setup::check),
+        )
         .route("/media/v1/preview/{id}", get(preview::serve))
         .route("/media/v1/preview/{id}/live", get(live::serve))
         .route("/media/v1/preview/mjpeg/{id}", get(live::serve_mjpeg))

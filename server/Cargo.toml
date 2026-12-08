@@ -12,6 +12,7 @@ core-models.workspace = true
 core-ports.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile = "3"
 futures-util = { version = "0.3", default-features = false }
 axum = "0.8"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

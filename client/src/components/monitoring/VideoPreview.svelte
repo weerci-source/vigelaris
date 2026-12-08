@@ -89,7 +89,7 @@
     clearPlaybackTimer()
     releaseVideo()
     error = problem
-    if (recoverable && retries < maxPreviewRetries) {
+    if (recoverable && problem.key !== 'preview_source_timeout' && retries < maxPreviewRetries) {
       retries += 1
       phase = 'retrying'
       retryTimer = setTimeout(() => { void connect(active) }, previewRetryDelay(retries))
@@ -243,6 +243,9 @@
     {/if}
     {#if (phase === 'retrying' || phase === 'failed') && error}
       <p>{translateError(error, language)}</p>
+      {#if error.key === 'preview_source_timeout'}
+        <p><a href="#cameras">{t('manage_cameras')}</a></p>
+      {/if}
       {#if error.request_id}<p>{t('request_id', error.request_id)}</p>{/if}
     {/if}
   </div>

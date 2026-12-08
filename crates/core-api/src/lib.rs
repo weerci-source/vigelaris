@@ -7,7 +7,9 @@ use core_models::{
     error::{CoreError, CoreResult},
     keys,
 };
-use core_ports::{CameraStatusProvider, LivePreview, LivePreviewSource, PreviewSource};
+use core_ports::{
+    CameraCatalog, CameraStatusProvider, LivePreview, LivePreviewSource, PreviewSource,
+};
 use serde::{Deserialize, Serialize};
 
 const NAME_LIMIT: usize = 80;
@@ -47,6 +49,7 @@ pub struct CameraRegistry {
     provider: Box<dyn CameraStatusProvider>,
     preview: Option<Box<dyn PreviewSource>>,
     live: Option<Box<dyn LivePreviewSource>>,
+    catalog: Option<Arc<dyn CameraCatalog>>,
 }
 
 impl CameraRegistry {
@@ -56,6 +59,7 @@ impl CameraRegistry {
             provider: Box::new(provider),
             preview: None,
             live: None,
+            catalog: None,
         }
     }
 
@@ -87,6 +91,18 @@ impl CameraRegistry {
         self
     }
 
+    pub fn with_catalog(mut self, catalog: Arc<dyn CameraCatalog>) -> Self {
+        self.catalog = Some(catalog);
+        self
+    }
+
+    fn snapshot(&self) -> CoreResult<Vec<Camera>> {
+        match &self.catalog {
+            Some(catalog) => catalog.cameras(),
+            None => Ok(self.cameras()?.clone()),
+        }
+    }
+
     pub fn preview_kind(&self, id: CameraId) -> CoreResult<PreviewKind> {
         self.find(id)?;
         if self.supports_live(id) {
@@ -111,15 +127,14 @@ impl CameraRegistry {
     }
 
     fn find(&self, id: CameraId) -> CoreResult<Camera> {
-        self.cameras()?
-            .iter()
+        self.snapshot()?
+            .into_iter()
             .find(|camera| camera.id == id)
-            .cloned()
             .ok_or_else(|| CoreError::camera(keys::camera::NOT_FOUND))
     }
 
     pub fn list(&self) -> CoreResult<Vec<CameraDto>> {
-        let snapshot = self.cameras()?.clone();
+        let snapshot = self.snapshot()?;
         Ok(snapshot
             .into_iter()
             .map(|camera| self.describe(camera))
@@ -127,6 +142,9 @@ impl CameraRegistry {
     }
 
     pub fn add(&self, input: AddCamera) -> CoreResult<CameraDto> {
+        if self.catalog.is_some() {
+            return Err(CoreError::validation(keys::setup::USE_PROFILES));
+        }
         let name = input.name.trim();
 
         if name.is_empty() {
@@ -150,6 +168,9 @@ impl CameraRegistry {
     }
 
     pub fn remove(&self, id: CameraId) -> CoreResult<()> {
+        if self.catalog.is_some() {
+            return Err(CoreError::validation(keys::setup::USE_PROFILES));
+        }
         let mut cameras = self.cameras()?;
         let index = cameras
             .iter()
@@ -170,10 +191,15 @@ impl CameraRegistry {
 
     fn describe(&self, camera: Camera) -> CameraDto {
         if self.supports_live(camera.id) {
+            let connection = if self.catalog.is_some() {
+                self.provider.status(&camera).connection
+            } else {
+                ConnectionState::Unknown
+            };
             return CameraDto {
                 id: camera.id,
                 name: camera.name,
-                connection: ConnectionState::Unknown,
+                connection,
                 capabilities: CameraCapabilities { live_video: true },
                 synthetic_preview: false,
             };

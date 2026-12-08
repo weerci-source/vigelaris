@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import CameraRegistry from '../components/cameras/CameraRegistry.svelte'
+  import DesktopSetup from '../components/cameras/DesktopSetup.svelte'
   import CameraGrid from '../components/monitoring/CameraGrid.svelte'
   import NotificationCenter from '../components/ui/NotificationCenter.svelte'
   import NavIcon from '../components/ui/NavIcon.svelte'
   import { listCameras } from '../core/cameras.js'
   import { translator, translateError, type Language } from '../core/i18n.js'
-  import { toApiError } from '../core/transport.js'
+  import { bundledDesktop, toApiError } from '../core/transport.js'
   import { isMember, type ApiError, type Camera } from '../core/types.js'
 
   const themes = ['system', 'light', 'dark'] as const
@@ -143,6 +144,9 @@
           <option value="en" lang="en">English</option>
         </select>
       </div>
+      {#if bundledDesktop}
+        <DesktopSetup network cameras={cameras ?? []} {language} {t} onchanged={refresh} />
+      {/if}
       <div class="toolbar mobile-section-links">
         {#each secondary as item}
           <a class="btn" href={`#${item}`}>{t(item)}</a>
@@ -160,7 +164,9 @@
     {:else if !cameras && loading}
       <p role="status">{t('loading')}</p>
     {:else if cameras}
-      {#if section === 'cameras'}
+      {#if section === 'cameras' && bundledDesktop}
+        <DesktopSetup {cameras} {language} {t} onchanged={refresh} />
+      {:else if section === 'cameras'}
         <CameraRegistry
           {cameras} {language} {t}
           refreshing={loading}
@@ -171,7 +177,7 @@
           onerror={(error) => { operationError = error }}
         />
       {:else if cameras.length === 0}
-        <div class="card empty">
+        <div class="card empty module-state">
           <p>{t('empty')}</p>
           <a class="btn" href="#cameras">{t('manage_cameras')}</a>
         </div>

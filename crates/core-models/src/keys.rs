@@ -11,6 +11,14 @@ pub mod camera {
     pub const NOT_FOUND: &str = "camera_not_found";
 }
 
+pub mod setup {
+    pub const USE_PROFILES: &str = "setup_use_profiles";
+    pub const ALIAS_INVALID: &str = "setup_alias_invalid";
+    pub const ALIAS_DUPLICATE: &str = "setup_alias_duplicate";
+    pub const PORT_INVALID: &str = "setup_port_invalid";
+    pub const GATEWAY_UNAVAILABLE: &str = "setup_gateway_unavailable";
+}
+
 pub mod api {
     pub const INVALID_ID: &str = "api_invalid_camera_id";
     pub const INVALID_BODY: &str = "api_invalid_body";
@@ -24,6 +32,7 @@ pub mod api {
 pub mod preview {
     pub const DISABLED: &str = "preview_disabled";
     pub const UNAVAILABLE: &str = "preview_unavailable";
+    pub const SOURCE_TIMEOUT: &str = "preview_source_timeout";
     pub const RANGE_INVALID: &str = "preview_range_invalid";
 }
 

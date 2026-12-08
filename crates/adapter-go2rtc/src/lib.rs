@@ -19,19 +19,18 @@ struct Binding {
 }
 
 pub struct Go2rtcPreview {
-    client: Client,
-    endpoint: Url,
+    gateway: Gateway,
+    port: u16,
     bindings: Vec<Binding>,
+}
+
+pub struct Gateway {
+    client: Client,
     viewers: Arc<Semaphore>,
 }
 
-impl Go2rtcPreview {
-    pub fn new(port: u16, bindings: Vec<(CameraId, String)>) -> CoreResult<Self> {
-        let endpoint = Url::parse(&format!(
-            "http://{}:{port}/api/stream.mp4",
-            Ipv4Addr::LOCALHOST
-        ))
-        .map_err(|_| CoreError::internal("invalid local media endpoint"))?;
+impl Gateway {
+    pub fn new() -> CoreResult<Self> {
         let client = Client::builder()
             .no_proxy()
             .redirect(Policy::none())
@@ -41,26 +40,49 @@ impl Go2rtcPreview {
             .map_err(|_| CoreError::internal("could not initialize local media client"))?;
         Ok(Self {
             client,
-            endpoint,
-            bindings: bindings
-                .into_iter()
-                .map(|(id, stream)| Binding {
-                    id,
-                    stream,
-                    removed: watch::Sender::new(false),
-                })
-                .collect(),
             viewers: Arc::new(Semaphore::new(MAX_VIEWERS)),
         })
     }
 
-    fn binding(&self, id: CameraId) -> Option<&Binding> {
-        self.bindings.iter().find(|binding| binding.id == id)
+    pub async fn streams(&self, port: u16) -> CoreResult<Vec<String>> {
+        let mut response = self
+            .client
+            .get(endpoint(port, "streams")?)
+            .send()
+            .await
+            .map_err(|_| gateway_unavailable())?;
+        if response.status() != StatusCode::OK {
+            return Err(gateway_unavailable());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| gateway_unavailable())? {
+            if bytes.len() + chunk.len() > 1024 * 1024 {
+                return Err(gateway_unavailable());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let data: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| gateway_unavailable())?;
+        let mut streams: Vec<String> = data
+            .as_object()
+            .ok_or_else(gateway_unavailable)?
+            .keys()
+            .filter(|name| valid_alias(name))
+            .cloned()
+            .collect();
+        streams.sort_unstable();
+        Ok(streams)
     }
 
-    async fn connect(&self, id: CameraId) -> CoreResult<LivePreview> {
-        let binding = self.binding(id).ok_or_else(disabled)?;
-        let mut removed = binding.removed.subscribe();
+    pub async fn open(
+        &self,
+        port: u16,
+        alias: &str,
+        mut removed: watch::Receiver<bool>,
+    ) -> CoreResult<LivePreview> {
+        if !valid_alias(alias) {
+            return Err(CoreError::validation(keys::setup::ALIAS_INVALID));
+        }
         if *removed.borrow_and_update() {
             return Err(disabled());
         }
@@ -69,20 +91,34 @@ impl Go2rtcPreview {
             .clone()
             .try_acquire_owned()
             .map_err(|_| unavailable("viewer limit reached"))?;
-        let mut url = self.endpoint.clone();
+        let mut url = endpoint(port, "stream.mp4")?;
         url.query_pairs_mut()
-            .append_pair("src", &binding.stream)
+            .append_pair("src", alias)
             .append_pair("video", "h264,h265");
         let request = self.client.get(url);
-        let response = tokio::select! {
+        let mut response = tokio::select! {
             biased;
             _ = removed.changed() => return Err(disabled()),
             response = request.send() => response.map_err(|_| unavailable("local gateway request failed"))?,
         };
         if response.status() != StatusCode::OK {
+            let status = response.status();
+            if status == StatusCode::INTERNAL_SERVER_ERROR {
+                let source_timeout = tokio::select! {
+                    biased;
+                    _ = removed.changed() => return Err(disabled()),
+                    result = tokio::time::timeout(Duration::from_millis(750), read_source_error(&mut response)) => {
+                        result.unwrap_or(false)
+                    }
+                };
+                if source_timeout {
+                    return Err(CoreError::camera(keys::preview::SOURCE_TIMEOUT)
+                        .with_tech("local gateway timed out reading the source over UDP"));
+                }
+            }
             return Err(unavailable(format!(
                 "local gateway returned HTTP {}",
-                response.status().as_u16()
+                status.as_u16()
             )));
         }
         let content_type = response
@@ -112,6 +148,63 @@ impl Go2rtcPreview {
     }
 }
 
+async fn read_source_error(response: &mut reqwest::Response) -> bool {
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        if body.len() + chunk.len() > 1024 {
+            return false;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    // go2rtc sends a plain-text HTTP error. Only return the classification.
+    let Ok(body) = std::str::from_utf8(&body) else {
+        return false;
+    };
+    body.lines().any(|line| {
+        let line = line.trim();
+        (line.starts_with("streams: read udp4 ") || line.starts_with("streams: read udp "))
+            && line.ends_with(": i/o timeout")
+    })
+}
+
+impl Go2rtcPreview {
+    pub fn new(port: u16, bindings: Vec<(CameraId, String)>) -> CoreResult<Self> {
+        Ok(Self {
+            gateway: Gateway::new()?,
+            port,
+            bindings: bindings
+                .into_iter()
+                .map(|(id, stream)| Binding {
+                    id,
+                    stream,
+                    removed: watch::Sender::new(false),
+                })
+                .collect(),
+        })
+    }
+
+    fn binding(&self, id: CameraId) -> Option<&Binding> {
+        self.bindings.iter().find(|binding| binding.id == id)
+    }
+}
+
+pub fn valid_alias(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+}
+
+fn endpoint(port: u16, path: &str) -> CoreResult<Url> {
+    Url::parse(&format!("http://{}:{port}/api/{path}", Ipv4Addr::LOCALHOST))
+        .map_err(|_| CoreError::internal("invalid local media endpoint"))
+}
+
+fn gateway_unavailable() -> CoreError {
+    CoreError::camera(keys::setup::GATEWAY_UNAVAILABLE)
+}
+
 impl LivePreviewSource for Go2rtcPreview {
     fn supports(&self, id: CameraId) -> bool {
         self.binding(id)
@@ -122,7 +215,12 @@ impl LivePreviewSource for Go2rtcPreview {
         &self,
         id: CameraId,
     ) -> Pin<Box<dyn Future<Output = CoreResult<LivePreview>> + Send + '_>> {
-        Box::pin(self.connect(id))
+        Box::pin(async move {
+            let binding = self.binding(id).ok_or_else(disabled)?;
+            self.gateway
+                .open(self.port, &binding.stream, binding.removed.subscribe())
+                .await
+        })
     }
 
     fn disconnect(&self, id: CameraId) {

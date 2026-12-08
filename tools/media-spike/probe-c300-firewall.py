@@ -205,8 +205,8 @@ def hold_watch_stream(media, stream, duration, ready, stop):
         report_line(f"go2rtc: получено блоков видеоданных MP4 — {fragments}, байт — {video_bytes}.")
 
 
-def check_vigelaris_video(media, name):
-    base = "http://127.0.0.1:4317"
+def check_vigelaris_video(media, name, port):
+    base = f"http://127.0.0.1:{port}"
     try:
         with media.HTTP.open(base + "/api/v1/cameras", timeout=4) as response:
             cameras = json.loads(response.read(512 * 1024))["data"]
@@ -229,7 +229,7 @@ def check_vigelaris_video(media, name):
     report_line("Vigelaris: медиамаршрут отдаёт MP4.")
 
 
-def watch_video(camera, local_address, interface_name, stream, duration, app_camera=None):
+def watch_video(camera, local_address, interface_name, stream, duration, app_camera=None, app_port=4317):
     capture = load_capture()
     media = capture.load_probe()
     check_stream(media, stream, camera)
@@ -262,7 +262,7 @@ def watch_video(camera, local_address, interface_name, stream, duration, app_cam
                     if ready not in finished:
                         raise RuntimeError("Поток go2rtc не прислал видеоданные MP4 вовремя.")
                     if app_camera:
-                        check_vigelaris_video(media, app_camera)
+                        check_vigelaris_video(media, app_camera, app_port)
                     report_line("Камера передаёт MP4. Нажми «Открыть» или «Повторить» в Vigelaris.")
                     report_line("Ctrl+C завершит просмотр раньше.")
                     try:
@@ -376,6 +376,8 @@ def main():
     parser.add_argument("--second-camera", type=ipaddress.IPv4Address, help="Адрес второй C300 для --record")
     parser.add_argument("--second-stream", help="Имя потока второй C300 для --record")
     parser.add_argument("--app-camera", help="Проверить медиамаршрут карточки с этим именем в режиме --watch")
+    parser.add_argument("--app-port", type=int, choices=(4317, 4318),
+                        help="4317 для dev-сервера, 4318 для настольной сборки")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--duration", type=int, metavar="СЕКУНДЫ",
                       help="Запросить фрагмент 2–15 с вместо одного кадра")
@@ -392,6 +394,8 @@ def main():
         parser.error("--watch требует --stream и длительность от 15 до 90 секунд.")
     if args.app_camera is not None and (args.watch is None or not args.app_camera.strip()):
         parser.error("--app-camera требует --watch и имя карточки.")
+    if args.app_port is not None and args.app_camera is None:
+        parser.error("--app-port требует --app-camera.")
     second = args.second_camera is not None or args.second_stream is not None
     if second and (args.record is None or not args.second_camera or not args.second_stream):
         parser.error("Для второй камеры укажи --record, --second-camera и --second-stream.")
@@ -416,7 +420,8 @@ def main():
             (args.second_camera, second_local, second_interface, args.second_stream),
         ], args.record)
     if args.watch is not None:
-        return watch_video(args.camera, local_address, interface_name, args.stream, args.watch, args.app_camera)
+        return watch_video(args.camera, local_address, interface_name, args.stream,
+                           args.watch, args.app_camera, args.app_port or 4317)
     if args.record is not None:
         return int(test_recording(args.camera, local_address, interface_name, args.stream, args.record) is None)
     if args.stream:

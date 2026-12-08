@@ -7,6 +7,7 @@
     "node": "^20.19 || ^22.12 || >=24"
   },
   "scripts": {
+    "ensure-deps": "node scripts/ensure-deps.mjs",
     "dev": "vite",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "tsc -p tsconfig.test.json && node tests/contract.test.mjs",
@@ -21,5 +22,8 @@
     "svelte-check": "4.7.8",
     "typescript": "6.0.3",
     "vite": "8.3.8"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.12.4"
   }
 }

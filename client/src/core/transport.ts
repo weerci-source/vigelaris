@@ -1,6 +1,6 @@
 import { isApiError, isRecord, type ApiError } from './types.js'
 
-const bundledDesktop = typeof location !== 'undefined'
+export const bundledDesktop = typeof location !== 'undefined'
   && (location.protocol === 'tauri:' || location.hostname === 'tauri.localhost')
 export const serverOrigin = bundledDesktop ? 'http://127.0.0.1:4318' : 'http://127.0.0.1:4317'
 const baseUrl = `${serverOrigin}/api/v1`
@@ -25,7 +25,7 @@ function transportError(key: string, code: ApiError['code'], status?: number): A
 export async function dispatch<T>(
   route: string,
   isData: (value: unknown) => value is T,
-  options: RequestInit = {},
+  options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
   const controller = new AbortController()
   const { signal } = controller
@@ -39,13 +39,15 @@ export async function dispatch<T>(
   const timer = setTimeout(() => {
     timedOut = !signal.aborted
     abort()
-  }, 8000)
+  }, options.timeoutMs ?? 8000)
 
   let response: Response | undefined
   let body: unknown
   try {
+    const { timeoutMs, ...request } = options
+    void timeoutMs
     response = await fetch(`${baseUrl}${route}`, {
-      ...options,
+      ...request,
       signal,
       credentials: 'omit',
       redirect: 'error',

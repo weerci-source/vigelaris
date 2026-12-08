@@ -63,6 +63,35 @@
       "problemMatcher": ["$rustc"]
     },
     {
+      "label": "Vigelaris · Собрать настольное приложение",
+      "dependsOn": ["Vigelaris · Собрать web-клиент"],
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "--release", "--locked", "-p", "vigelaris-tauri", "--features", "custom-protocol"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Vigelaris · Собрать и запустить приложение",
+      "dependsOn": ["Vigelaris · Собрать настольное приложение"],
+      "type": "process",
+      "command": "${workspaceFolder}/target/release/vigelaris",
+      "windows": { "command": "${workspaceFolder}/target/release/vigelaris.exe" },
+      "options": { "cwd": "${workspaceFolder}" },
+      "linux": {
+        "options": {
+          "cwd": "${workspaceFolder}",
+          "env": {
+            "VIGELARIS_MJPEG_WORKER": "${workspaceFolder}/tools/media-spike/mjpeg-worker.py",
+            "VIGELARIS_CAMERA_WATCH": "${workspaceFolder}/tools/media-spike/probe-c300-firewall.py",
+            "VIGELARIS_C300_UFW": "${workspaceFolder}/tools/media-spike/c300-ufw.py",
+            "VIGELARIS_ROUTING_GUI": "${workspaceFolder}/tools/xiaomi-routing/gui.py"
+          }
+        }
+      },
+      "problemMatcher": []
+    },
+    {
       "label": "Vigelaris · Тесты Rust",
       "type": "process",
       "command": "cargo",
@@ -129,11 +158,21 @@
     },
     {
       "label": "Vigelaris · Собрать web-клиент",
+      "dependsOn": ["Vigelaris · Подготовить зависимости клиента"],
       "type": "shell",
       "command": "npm",
       "args": ["run", "build"],
       "options": { "cwd": "${workspaceFolder}/client" },
       "problemMatcher": []
+    },
+    {
+      "label": "Vigelaris · Подготовить зависимости клиента",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "ensure-deps"],
+      "options": { "cwd": "${workspaceFolder}/client" },
+      "problemMatcher": [],
+      "hide": true
     }
   ],
   "inputs": [

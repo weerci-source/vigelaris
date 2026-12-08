@@ -1,0 +1,108 @@
+name: Настольный релиз Vigelaris
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-amd64
+            bundle: deb
+            bundle-dir: target/release/bundle/deb
+            extension: deb
+          - os: windows-2025
+            platform: windows-x64
+            bundle: nsis
+            bundle-dir: target/release/bundle/nsis
+            extension: exe
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Подготовить Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup override set 1.98.1
+      - name: Установить зависимости сборки Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+      - name: Проверить версию тега
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Проверить клиент и сервер
+        shell: bash
+        run: |
+          npm --prefix client ci
+          npm --prefix client run check
+          npm --prefix client test
+          cargo test --workspace --locked
+      - name: Собрать пакет
+        shell: bash
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+        run: npm --prefix client run tauri -- build --ci --bundles "$BUNDLE" -- --locked
+      - name: Подготовить артефакт
+        shell: bash
+        env:
+          BUNDLE_DIR: ${{ matrix.bundle-dir }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          shopt -s nullglob
+          files=("$BUNDLE_DIR"/*."$EXTENSION")
+          test "${#files[@]}" -eq 1
+          mkdir release
+          if [[ "$EXTENSION" == deb ]]; then
+            dpkg-deb --raw-extract "${files[0]}" "$RUNNER_TEMP/vigelaris-deb"
+            dpkg-deb --root-owner-group -Zxz -z9 --build "$RUNNER_TEMP/vigelaris-deb" "release/$(basename "${files[0]}")"
+          else
+            cp "${files[0]}" release/
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vigelaris-${{ matrix.platform }}
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: vigelaris-*
+          path: release
+          merge-multiple: true
+      - name: Создать черновик релиза
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -- *.deb *.exe > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" *.deb *.exe SHA256SUMS.txt \
+            --verify-tag --draft --title "Vigelaris $GITHUB_REF_NAME" --generate-notes

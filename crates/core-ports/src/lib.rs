@@ -9,6 +9,10 @@ pub trait CameraStatusProvider: Send + Sync {
     fn status(&self, camera: &Camera) -> CameraStatus;
 }
 
+pub trait CameraCatalog: Send + Sync {
+    fn cameras(&self) -> CoreResult<Vec<Camera>>;
+}
+
 /// Returns an immutable finite clip for the synthetic playback scenario.
 pub trait PreviewSource: Send + Sync {
     fn clip(&self, camera: &Camera) -> core_models::error::CoreResult<std::sync::Arc<[u8]>>;

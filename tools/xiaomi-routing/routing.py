@@ -17,7 +17,8 @@ DOMAINS = ("account.xiaomi.com", "sts.api.io.mi.com", "ru.api.io.mi.com")
 CONTROL = "github.com"
 METRIC = 37321
 MAIN_TABLE = 254
-STATE_DIR = Path(__file__).resolve().parents[2] / "local-config" / "xiaomi-routing"
+STATE_OVERRIDE = os.environ.get("VIGELARIS_ROUTING_STATE_DIR")
+STATE_DIR = Path(STATE_OVERRIDE) if STATE_OVERRIDE else Path(__file__).resolve().parents[2] / "local-config" / "xiaomi-routing"
 STATE_FILE = STATE_DIR / "session.json"
 
 
@@ -206,7 +207,8 @@ def enable(wifi, vpn):
     save(state)
     try:
         command("systemd-run", "--user", "--collect", "--unit=" + unit, "--on-active=90s",
-                "--timer-property=AccuracySec=1s", "/usr/bin/python3", "-B", str(Path(__file__).resolve()),
+                "--timer-property=AccuracySec=1s", f"--setenv=VIGELARIS_ROUTING_STATE_DIR={STATE_DIR}",
+                "/usr/bin/python3", "-B", str(Path(__file__).resolve()),
                 "rollback", "--transaction", state["pending"])
     except Exception:
         STATE_FILE.unlink()

@@ -1,6 +1,15 @@
 {
   "bundle": {
     "targets": ["deb"],
-    "resources": { "../tools/media-spike/mjpeg-worker.py": "mjpeg-worker.py" }
+    "linux": { "deb": { "desktopTemplate": "vigelaris.desktop.hbs" } },
+    "resources": {
+      "../tools/media-spike/c300-ufw.py": "diagnostics/c300-ufw.py",
+      "../tools/media-spike/mjpeg-worker.py": "mjpeg-worker.py",
+      "../tools/media-spike/probe-c300-firewall.py": "diagnostics/probe-c300-firewall.py",
+      "../tools/media-spike/probe-c300-udp.py": "diagnostics/probe-c300-udp.py",
+      "../tools/media-spike/probe-c300-no-vpn.py": "diagnostics/probe-c300-no-vpn.py",
+      "../tools/xiaomi-routing/gui.py": "routing/gui.py",
+      "../tools/xiaomi-routing/routing.py": "routing/routing.py"
+    }
   }
 }

@@ -124,7 +124,9 @@ pub(crate) fn reject_preview((camera, error): (Option<Uuid>, CoreError)) -> Resp
     let status = match error.key() {
         keys::api::INVALID_ID => StatusCode::BAD_REQUEST,
         keys::camera::NOT_FOUND | keys::preview::DISABLED => StatusCode::NOT_FOUND,
-        keys::preview::UNAVAILABLE => StatusCode::SERVICE_UNAVAILABLE,
+        keys::preview::UNAVAILABLE | keys::preview::SOURCE_TIMEOUT => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     failure_with_camera(status, error, camera)
