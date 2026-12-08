@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import ConfirmDialog from '../ui/ConfirmDialog.svelte'
   import CameraStatus from './CameraStatus.svelte'
-  import { checkProfile, getSetup, importStreams, loadStreams, removeProfile, saveGateway, saveProfile, type CameraProfile } from '../../core/setup.js'
+  import { checkProfile, getSetup, importStreams, loadStreams, placeCamera, removeProfile, saveGateway, saveProfile, type Board, type CameraProfile } from '../../core/setup.js'
   import { translateError, type Language, type Translate } from '../../core/i18n.js'
   import { toApiError } from '../../core/transport.js'
   import type { ApiError, Camera } from '../../core/types.js'
@@ -21,6 +21,9 @@
   let ready = $state(false)
   let streams = $state<string[]>()
   let profiles = $state<CameraProfile[]>([])
+  let boards = $state<Board[]>([])
+  let placementTarget = $state<CameraProfile>()
+  let destination = $state('')
   let port = $state<number | undefined>()
   let jpeg = $state(false)
   let name = $state('')
@@ -38,6 +41,7 @@
     void run(async () => {
       const settings = await getSetup(controller.signal)
       profiles = settings.cameras
+      boards = settings.boards
       port = settings.gateway_port
       jpeg = settings.jpeg
       ready = true
@@ -64,6 +68,19 @@
     editing = undefined
     name = ''
     stream = ''
+  }
+
+  function submitPlacement(event: SubmitEvent) {
+    event.preventDefault()
+    const target = placementTarget
+    if (!target) return
+    void run(async () => {
+      const profile = await placeCamera(target.id, destination || null)
+      profiles = profiles.map(item => item.id === profile.id ? profile : item)
+      placementTarget = undefined
+      notice = t('setup_saved')
+      await onchanged()
+    })
   }
 
   function edit(profile: CameraProfile) {
@@ -245,14 +262,40 @@
       </section>
     {/if}
 
+    {#if placementTarget}
+      <section class="card panel" aria-labelledby={`${formId}-placement`}>
+        <h2 id={`${formId}-placement`}>{t('board_place_camera', placementTarget.name)}</h2>
+        <form class="toolbar" onsubmit={submitPlacement}>
+          <div class="field">
+            <label for={`${formId}-board`}>{t('board_select')}</label>
+            <select class="select" id={`${formId}-board`} bind:value={destination} disabled={busy}>
+              <option value="">{t('board_unassigned')}</option>
+              {#each boards as board (board.id)}
+                <option value={board.id}>{board.name}</option>
+              {/each}
+            </select>
+          </div>
+          <button class="btn primary" type="submit" disabled={busy}>{t('setup_save')}</button>
+          <button class="btn" type="button" disabled={busy} onclick={() => { placementTarget = undefined }}>{t('cancel')}</button>
+        </form>
+      </section>
+    {/if}
+
     {#if profiles.length}
       <ul class="card profile-list">
         {#each profiles as profile (profile.id)}
           <li>
-            <div class="profile-name"><strong>{profile.name}</strong><small class="muted">{profile.stream}</small></div>
+            <div class="profile-name">
+              <strong>{profile.name}</strong>
+              <small class="muted">{profile.stream} · {boards.find(item => item.id === profile.board_id)?.name ?? t('board_unassigned')}</small>
+            </div>
             <CameraStatus state={cameras.find(camera => camera.id === profile.id)?.connection ?? 'unknown'} {t} />
             <div class="toolbar">
               <button class="btn" type="button" disabled={busy} onclick={() => check(profile)}>{t('setup_check_video')}</button>
+              <button class="btn" type="button" disabled={busy} onclick={() => {
+                placementTarget = profile
+                destination = profile.board_id ?? boards[0]?.id ?? ''
+              }}>{t('board_select')}</button>
               {#if port === 1984 && tools.includes('c300_access')}
                 <button class="btn" type="button" disabled={busy}
                   onclick={() => { accessTarget = profile; address = '' }}>{t('setup_access')}</button>

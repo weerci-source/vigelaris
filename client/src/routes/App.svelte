@@ -3,9 +3,11 @@
   import CameraRegistry from '../components/cameras/CameraRegistry.svelte'
   import DesktopSetup from '../components/cameras/DesktopSetup.svelte'
   import CameraGrid from '../components/monitoring/CameraGrid.svelte'
+  import BoardPicker from '../components/monitoring/BoardPicker.svelte'
   import NotificationCenter from '../components/ui/NotificationCenter.svelte'
   import NavIcon from '../components/ui/NavIcon.svelte'
   import { listCameras } from '../core/cameras.js'
+  import { getSetup, type Board, type DesktopSettings } from '../core/setup.js'
   import { translator, translateError, type Language } from '../core/i18n.js'
   import { bundledDesktop, toApiError } from '../core/transport.js'
   import { isMember, type ApiError, type Camera } from '../core/types.js'
@@ -22,6 +24,14 @@
   let language: Language = $state('ru')
   let t = $derived(translator(language))
   let cameras = $state<Camera[]>()
+  let settings = $state<DesktopSettings>()
+  let boardId = $state<string>()
+  let board = $derived(settings?.boards.find(item => item.id === boardId) ?? settings?.boards[0])
+  let boardCameras = $derived.by(() => {
+    if (!board || !settings) return []
+    const ids = new Set(settings.cameras.filter(profile => profile.board_id === board.id).map(profile => profile.id))
+    return cameras?.filter(camera => ids.has(camera.id)) ?? []
+  })
   let loading = $state(true)
   let loadError = $state<ApiError>()
   let operationError = $state<ApiError>()
@@ -34,6 +44,7 @@
     try {
       const savedTheme = localStorage.getItem('vigelaris.theme')
       const savedLanguage = localStorage.getItem('vigelaris.language')
+      boardId = localStorage.getItem('vigelaris.board') ?? undefined
       if (isMember(themes, savedTheme)) theme = savedTheme
       if (savedLanguage === 'en') language = savedLanguage
     } catch {
@@ -69,6 +80,22 @@
     section = isMember(sections, hash) ? hash : 'monitoring'
   }
 
+  function selectBoard(id: string) {
+    boardId = id
+    try { localStorage.setItem('vigelaris.board', id) } catch {
+      // The selection remains active in memory.
+    }
+  }
+
+  function boardSaved(saved: Board) {
+    if (!settings) return
+    settings.boards = settings.boards.some(item => item.id === saved.id)
+      ? settings.boards.map(item => item.id === saved.id ? saved : item)
+      : [...settings.boards, saved]
+    selectBoard(saved.id)
+    void refresh()
+  }
+
   async function refresh() {
     if (mutating) return
     refreshSignal?.abort()
@@ -77,7 +104,14 @@
     loading = true
     loadError = undefined
     try {
-      cameras = await listCameras(controller.signal)
+      const [registry, desktop] = await Promise.all([
+        listCameras(controller.signal),
+        bundledDesktop ? getSetup(controller.signal) : undefined,
+      ])
+      if (!controller.signal.aborted) {
+        cameras = registry
+        settings = desktop
+      }
     } catch (error) {
       if (!controller.signal.aborted) loadError = toApiError(error)
     } finally {
@@ -113,7 +147,9 @@
         <h1>{t(section)}</h1>
         {#if section === 'monitoring' && cameras}
           <p class="muted overview">
-            {liveConfigured ? t('live_configured', String(liveConfigured)) : t('demo_online', String(online), String(cameras.length))}
+            {bundledDesktop ? t('live_configured', String(boardCameras.length))
+              : liveConfigured ? t('live_configured', String(liveConfigured))
+              : t('demo_online', String(online), String(cameras.length))}
           </p>
         {/if}
       </div>
@@ -176,6 +212,19 @@
           onremoved={(id) => { cameras = cameras?.filter(camera => camera.id !== id) }}
           onerror={(error) => { operationError = error }}
         />
+      {:else if settings && board}
+        <BoardPicker boards={settings.boards} selected={board} {language} {t}
+          onselect={selectBoard} onsave={boardSaved} />
+        {#if boardCameras.length}
+          {#key board.id}
+            <CameraGrid cameras={boardCameras} {language} {t} autoPlay />
+          {/key}
+        {:else}
+          <div class="card empty module-state">
+            <p>{t('board_empty')}</p>
+            <a class="btn" href="#cameras">{t('manage_cameras')}</a>
+          </div>
+        {/if}
       {:else if cameras.length === 0}
         <div class="card empty module-state">
           <p>{t('empty')}</p>
@@ -189,6 +238,6 @@
   <footer class="server-status" role="status">
     <span class="status-dot" class:ready={!loading && !loadError} aria-hidden="true"></span>
     {t(loading ? 'server_checking' : loadError ? 'server_unavailable' : 'server_ready')}
-    {#if cameras && !liveConfigured}<span class="footer-mode">{t('mock_mode')}</span>{/if}
+    {#if cameras && !bundledDesktop && !liveConfigured}<span class="footer-mode">{t('mock_mode')}</span>{/if}
   </footer>
 </div>

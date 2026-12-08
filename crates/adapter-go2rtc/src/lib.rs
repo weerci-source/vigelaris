@@ -10,7 +10,7 @@ use futures_util::stream::unfold;
 use reqwest::{Client, StatusCode, Url, header, redirect::Policy};
 use tokio::sync::{Semaphore, watch};
 
-const MAX_VIEWERS: usize = 8;
+const MAX_VIEWERS: usize = 32;
 
 struct Binding {
     id: CameraId,

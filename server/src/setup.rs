@@ -40,6 +40,22 @@ struct Profile {
     id: CameraId,
     name: String,
     stream: String,
+    #[serde(default)]
+    board_id: Option<Uuid>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Board {
+    id: Uuid,
+    name: String,
+}
+
+fn default_board() -> Board {
+    Board {
+        id: Uuid::nil(),
+        name: "Основной".to_owned(),
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -48,6 +64,21 @@ struct Settings {
     version: u8,
     gateway_port: u16,
     cameras: Vec<Profile>,
+    #[serde(default)]
+    boards: Vec<Board>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BoardInput {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlacementInput {
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    board_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +103,7 @@ struct CameraEntry {
 struct State {
     port: u16,
     cameras: Vec<CameraEntry>,
+    boards: Vec<Board>,
 }
 
 pub(crate) struct Setup {
@@ -85,6 +117,7 @@ struct SettingsView {
     gateway_port: u16,
     jpeg: bool,
     cameras: Vec<Profile>,
+    boards: Vec<Board>,
 }
 
 type SetupExtension = Option<Extension<Arc<Setup>>>;
@@ -103,6 +136,7 @@ pub fn desktop_router(
         state: Mutex::new(State {
             port: settings.gateway_port,
             cameras: settings.cameras.into_iter().map(CameraEntry::new).collect(),
+            boards: settings.boards,
         }),
     });
     if migrate {
@@ -149,13 +183,34 @@ fn read_settings(path: &Path, legacy: Option<&str>) -> io::Result<Settings> {
                         id: CameraId::new(),
                         name: input.name,
                         stream: input.stream,
+                        board_id: None,
                     })
                     .collect(),
+                boards: Vec::new(),
             }
         }
         Err(error) => return Err(error),
     };
-    if settings.version != 1 || !valid_port(settings.gateway_port) {
+    if !matches!(settings.version, 1 | 2) || !valid_port(settings.gateway_port) {
+        return Err(invalid());
+    }
+    if settings.version == 1 {
+        let board = default_board();
+        for camera in &mut settings.cameras {
+            camera.board_id = Some(board.id);
+        }
+        settings.boards = vec![board];
+        settings.version = 2;
+    }
+    let mut board_ids = HashSet::new();
+    let mut board_names = HashSet::new();
+    if settings.boards.is_empty()
+        || settings.boards.iter().any(|board| {
+            !valid_name(&board.name)
+                || !board_ids.insert(board.id)
+                || !board_names.insert(board.name.to_lowercase())
+        })
+    {
         return Err(invalid());
     }
     let mut aliases = HashSet::new();
@@ -166,6 +221,7 @@ fn read_settings(path: &Path, legacy: Option<&str>) -> io::Result<Settings> {
             || !valid_alias(&camera.stream)
             || !aliases.insert(&camera.stream)
             || !ids.insert(camera.id)
+            || camera.board_id.is_some_and(|id| !board_ids.contains(&id))
         {
             return Err(invalid());
         }
@@ -200,8 +256,9 @@ impl CameraEntry {
 impl State {
     fn snapshot(&self) -> Settings {
         Settings {
-            version: 1,
+            version: 2,
             gateway_port: self.port,
+            boards: self.boards.clone(),
             cameras: self
                 .cameras
                 .iter()
@@ -275,6 +332,9 @@ impl Setup {
         let profile = Profile {
             id: id.unwrap_or_default(),
             name,
+            board_id: index
+                .filter(|&index| settings.cameras[index].stream == stream)
+                .and_then(|index| settings.cameras[index].board_id),
             stream,
         };
         if settings
@@ -334,6 +394,61 @@ impl Setup {
         Ok(())
     }
 
+    fn save_board(&self, id: Option<Uuid>, input: BoardInput) -> CoreResult<Board> {
+        let name = input.name.trim().to_owned();
+        if !valid_name(&name) {
+            return Err(CoreError::validation(keys::setup::BOARD_NAME_INVALID));
+        }
+        let mut state = self.lock()?;
+        let mut settings = state.snapshot();
+        let board = Board {
+            id: id.unwrap_or_else(Uuid::new_v4),
+            name,
+        };
+        if settings.boards.iter().any(|other| {
+            other.id != board.id && other.name.to_lowercase() == board.name.to_lowercase()
+        }) {
+            return Err(CoreError::validation(keys::setup::BOARD_NAME_DUPLICATE));
+        }
+        if id.is_some() {
+            let existing = settings
+                .boards
+                .iter_mut()
+                .find(|other| other.id == board.id)
+                .ok_or_else(|| CoreError::validation(keys::setup::BOARD_NOT_FOUND))?;
+            *existing = board.clone();
+        } else {
+            settings.boards.push(board.clone());
+        }
+        self.persist(&settings)?;
+        state.boards = settings.boards;
+        Ok(board)
+    }
+
+    fn place_camera(&self, id: CameraId, board_id: Option<Uuid>) -> CoreResult<Profile> {
+        let mut state = self.lock()?;
+        if board_id.is_some_and(|id| !state.boards.iter().any(|board| board.id == id)) {
+            return Err(CoreError::validation(keys::setup::BOARD_NOT_FOUND));
+        }
+        let index = state
+            .cameras
+            .iter()
+            .position(|entry| entry.profile.id == id)
+            .ok_or_else(camera_missing)?;
+        let entry = &state.cameras[index];
+        if entry.profile.board_id == board_id {
+            return Ok(entry.profile.clone());
+        }
+        if board_id.is_some() && !matches!(entry.connection, ConnectionState::Online) {
+            return Err(CoreError::validation(keys::setup::CAMERA_UNVERIFIED));
+        }
+        let mut settings = state.snapshot();
+        settings.cameras[index].board_id = board_id;
+        self.persist(&settings)?;
+        state.cameras[index].profile = settings.cameras.remove(index);
+        Ok(state.cameras[index].profile.clone())
+    }
+
     async fn import_streams(&self) -> CoreResult<Vec<Profile>> {
         let port = self.lock()?.port;
         let aliases = timeout(Duration::from_secs(10), self.gateway.streams(port))
@@ -356,6 +471,7 @@ impl Setup {
                 id: CameraId::new(),
                 name: alias.clone(),
                 stream: alias,
+                board_id: None,
             })
             .collect();
         if !added.is_empty() {
@@ -540,8 +656,37 @@ pub(crate) async fn describe(
         Ok(SettingsView {
             gateway_port: settings.gateway_port,
             cameras: settings.cameras,
+            boards: settings.boards,
             jpeg: worker.is_some(),
         })
+    })())
+}
+
+pub(crate) async fn create_board(
+    extension: SetupExtension,
+    input: Result<Json<BoardInput>, JsonRejection>,
+) -> Response {
+    respond((|| setup(extension)?.save_board(None, json_input(input)?))())
+}
+
+pub(crate) async fn rename_board(
+    extension: SetupExtension,
+    id: Result<ApiPath<Uuid>, PathRejection>,
+    input: Result<Json<BoardInput>, JsonRejection>,
+) -> Response {
+    respond((|| {
+        let ApiPath(id) = id.map_err(|_| CoreError::validation(keys::setup::BOARD_NOT_FOUND))?;
+        setup(extension)?.save_board(Some(id), json_input(input)?)
+    })())
+}
+
+pub(crate) async fn place(
+    extension: SetupExtension,
+    id: Result<ApiPath<Uuid>, PathRejection>,
+    input: Result<Json<PlacementInput>, JsonRejection>,
+) -> Response {
+    respond((|| {
+        setup(extension)?.place_camera(id_from_path(id)?, json_input(input)?.board_id)
     })())
 }
 

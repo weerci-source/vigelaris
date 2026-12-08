@@ -68,6 +68,18 @@ pub fn router(registry: CameraRegistry) -> Router {
         .route("/api/v1/cameras/{id}", delete(remove))
         .route("/api/v1/cameras/{id}/preview", get(preview::describe))
         .route("/api/v1/setup", get(setup::describe).put(setup::network))
+        .route(
+            "/api/v1/setup/boards",
+            axum::routing::post(setup::create_board),
+        )
+        .route(
+            "/api/v1/setup/boards/{id}",
+            axum::routing::put(setup::rename_board),
+        )
+        .route(
+            "/api/v1/setup/cameras/{id}/board",
+            axum::routing::put(setup::place),
+        )
         .route("/api/v1/setup/streams", get(setup::streams))
         .route(
             "/api/v1/setup/streams/import",

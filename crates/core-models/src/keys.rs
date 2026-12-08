@@ -17,6 +17,10 @@ pub mod setup {
     pub const ALIAS_DUPLICATE: &str = "setup_alias_duplicate";
     pub const PORT_INVALID: &str = "setup_port_invalid";
     pub const GATEWAY_UNAVAILABLE: &str = "setup_gateway_unavailable";
+    pub const BOARD_NAME_INVALID: &str = "setup_board_name_invalid";
+    pub const BOARD_NAME_DUPLICATE: &str = "setup_board_name_duplicate";
+    pub const BOARD_NOT_FOUND: &str = "setup_board_not_found";
+    pub const CAMERA_UNVERIFIED: &str = "setup_camera_unverified";
 }
 
 pub mod api {

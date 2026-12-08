@@ -165,3 +165,83 @@ async fn desktop_preview_reports_source_timeout_without_returning_gateway_detail
     }
     task.abort();
 }
+
+#[tokio::test]
+async fn migrates_camera_and_persists_placement_after_verified_video() {
+    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = gateway.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let routes = Router::new().route(
+            "/api/stream.mp4",
+            axum::routing::get(|| async {
+                (
+                    [("content-type", "video/mp4")],
+                    &b"\x00\x00\x00\x08ftyp\x00\x00\x00\x09mdat\x01"[..],
+                )
+            }),
+        );
+        axum::serve(gateway, routes).await.unwrap();
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("settings.json");
+    let id = uuid::Uuid::new_v4();
+    std::fs::write(
+        &path,
+        json!({
+            "version": 1, "gateway_port":port, "cameras":[{"id":id,"name":"Холл","stream":"hall"}],
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let app = desktop_router(path.clone(), None, None).unwrap();
+    let (_, setup) = request(&app, "GET", "/api/v1/setup", None).await;
+    assert_eq!(
+        setup["data"]["cameras"][0]["board_id"],
+        setup["data"]["boards"][0]["id"]
+    );
+    assert_eq!(setup["data"]["cameras"][0]["id"], json!(id));
+
+    let (status, board) = request(
+        &app,
+        "POST",
+        "/api/v1/setup/boards",
+        Some(json!({"name":"Дача"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let board_id = board["data"]["id"].clone();
+    let placement = format!("/api/v1/setup/cameras/{id}/board");
+    let (status, error) =
+        request(&app, "PUT", &placement, Some(json!({"board_id":board_id}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"]["key"], "setup_camera_unverified");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &format!("/api/v1/setup/cameras/{id}/check"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "PUT", &placement, Some(json!({"board_id":board_id})))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(&app, "PUT", &placement, Some(json!({}))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let app = desktop_router(path, None, None).unwrap();
+    let (_, setup) = request(&app, "GET", "/api/v1/setup", None).await;
+    assert_eq!(setup["data"]["cameras"][0]["board_id"], board_id);
+    assert_eq!(setup["data"]["cameras"][0]["id"], json!(id));
+    assert_eq!(setup["data"]["boards"][1]["name"], "Дача");
+    task.abort();
+}

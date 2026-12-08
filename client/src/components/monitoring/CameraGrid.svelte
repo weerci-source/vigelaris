@@ -4,11 +4,14 @@
   import type { Language, Translate } from '../../core/i18n.js'
   import type { Camera } from '../../core/types.js'
 
-  let { cameras, language, t }: { cameras: Camera[]; language: Language; t: Translate } = $props()
+  let { cameras, language, t, autoPlay = false }: {
+    cameras: Camera[]; language: Language; t: Translate; autoPlay?: boolean
+  } = $props()
   const layouts = ['auto', '1', '4', '9', '16'] as const
   let layout: typeof layouts[number] = $state('auto')
   let page = $state(1)
-  let capacity = $derived(layout === 'auto' ? Math.max(cameras.length, 1) : Number(layout))
+  let capacity = $derived(layout === 'auto'
+    ? Math.max(autoPlay ? Math.min(cameras.length, 16) : cameras.length, 1) : Number(layout))
   let pageCount = $derived(Math.max(1, Math.ceil(cameras.length / capacity)))
   let current = $derived(Math.min(page, pageCount))
   let visible = $derived(cameras.slice((current - 1) * capacity, current * capacity))
@@ -28,7 +31,7 @@
   {#each visible as camera (camera.id)}
     <li class="card camera-tile">
       {#if camera.synthetic_preview || camera.capabilities.live_video}
-        <VideoPreview {camera} {language} {t} />
+        <VideoPreview {camera} {language} {t} {autoPlay} />
       {:else}
         <div class="preview">
           <svg class="viewfinder" viewBox="0 0 320 180" preserveAspectRatio="none" aria-hidden="true">

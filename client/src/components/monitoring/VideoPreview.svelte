@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { playJpegPreview } from '../../core/jpeg-preview.js'
   import { translateError, type Language, type Translate } from '../../core/i18n.js'
   import { inspectLivePreview, maxPreviewRetries, previewRetryDelay, requestPreview } from '../../core/preview.js'
   import { ApiCallError, toApiError } from '../../core/transport.js'
   import type { ApiError, Camera } from '../../core/types.js'
 
-  let { camera, language, t }: { camera: Camera; language: Language; t: Translate } = $props()
+  let { camera, language, t, autoPlay = false }: {
+    camera: Camera; language: Language; t: Translate; autoPlay?: boolean
+  } = $props()
   let phase = $state<'idle' | 'loading' | 'checking' | 'ready' | 'retrying' | 'failed'>('idle')
   let source = $state<string>()
   let error = $state<ApiError>()
@@ -55,6 +57,9 @@
   }
 
   onDestroy(stop)
+  onMount(() => {
+    if (autoPlay && live) play()
+  })
 
   function play() {
     stop()
