@@ -1,14 +1,30 @@
-use std::{path::Path, sync::Arc};
+use std::{
+    future::Future,
+    path::Path,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+};
 
+use adapter_mock::MockCameraProvider;
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
     http::{Request, StatusCode, header},
     response::Response,
 };
+use core_api::CameraRegistry;
+use core_models::{CameraId, error::CoreResult};
+use core_ports::{LivePreview, LivePreviewSource};
+use futures_util::stream;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use vigelaris_server::{load_clip, mock_router, synthetic_router};
+use uuid::Uuid;
+use vigelaris_server::{
+    live_router, live_router_with_mjpeg, load_clip, mock_router, router, synthetic_router,
+};
 
 const ONLINE: &str = "00000000-0000-0000-0000-000000000001";
 const OFFLINE: &str = "00000000-0000-0000-0000-000000000003";
@@ -47,6 +63,145 @@ async fn body(response: Response) -> Bytes {
 
 async fn json_body(response: Response) -> Value {
     serde_json::from_slice(&body(response).await).unwrap()
+}
+
+#[derive(Default)]
+struct LiveCounters {
+    opened: AtomicUsize,
+    removed: AtomicBool,
+}
+
+#[derive(Clone, Default)]
+struct LiveFixture(Arc<LiveCounters>);
+
+impl LivePreviewSource for LiveFixture {
+    fn supports(&self, id: CameraId) -> bool {
+        id == CameraId::from_uuid(Uuid::from_u128(1))
+    }
+
+    fn open(
+        &self,
+        _: CameraId,
+    ) -> Pin<Box<dyn Future<Output = CoreResult<LivePreview>> + Send + '_>> {
+        self.0.opened.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Ok(LivePreview {
+                content_type: "video/mp4".to_owned(),
+                chunks: Box::pin(stream::iter([Ok(Bytes::from_static(FIXTURE))])),
+            })
+        })
+    }
+
+    fn disconnect(&self, _: CameraId) {
+        self.0.removed.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn live_preview_resolves_only_configured_cameras_and_opens_on_media_get() {
+    let fixture = LiveFixture::default();
+    let app = router(
+        CameraRegistry::new(MockCameraProvider::cameras(), MockCameraProvider)
+            .with_live(fixture.clone()),
+    );
+    let snapshot = json_body(get(&app, "/api/v1/cameras").await).await;
+    assert_eq!(snapshot["data"][0]["capabilities"]["live_video"], true);
+    assert_eq!(snapshot["data"][0]["connection"], "unknown");
+    assert_eq!(snapshot["data"][1]["capabilities"]["live_video"], false);
+    let descriptor = json_body(get(&app, &format!("/api/v1/cameras/{ONLINE}/preview")).await).await;
+    assert_eq!(descriptor["data"], json!({ "kind": "live_mp4" }));
+    let path = format!("/media/v1/preview/{ONLINE}/live");
+    assert_eq!(
+        call(&app, "HEAD", &path, None, "tauri://localhost")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "GET", &path, None, "http://example.test")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(fixture.0.opened.load(Ordering::SeqCst), 0);
+
+    let response = call(&app, "GET", &path, Some("bytes=0-"), "tauri://localhost").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!response.headers().contains_key(header::CONTENT_RANGE));
+    assert_eq!(body(response).await.as_ref(), FIXTURE);
+    assert_eq!(fixture.0.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        get(&app, &format!("/media/v1/preview/{OFFLINE}/live"))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    let delete_path = format!("/api/v1/cameras/{ONLINE}");
+    assert_eq!(
+        call(&app, "DELETE", &delete_path, None, "tauri://localhost")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(fixture.0.removed.load(Ordering::SeqCst));
+    assert_eq!(get(&app, &path).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn live_configuration_accepts_aliases_but_rejects_urls_and_duplicates() {
+    assert!(live_router(r#"[{"name":"Camera","stream":"test-stream_2"}]"#, 1984).is_ok());
+    assert!(
+        live_router(
+            r#"[{"name":"Camera","stream":"http://example.test"}]"#,
+            1984
+        )
+        .is_err()
+    );
+    assert!(
+        live_router(
+            r#"[{"name":"One","stream":"cam"},{"name":"Two","stream":"cam"}]"#,
+            1984
+        )
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn jpeg_fallback_is_advertised_only_with_a_configured_worker() {
+    let config = r#"[{"name":"Camera","stream":"test-stream"}]"#;
+    let app = live_router_with_mjpeg(
+        config,
+        1984,
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/media-spike/mjpeg-worker.py")),
+    )
+    .unwrap();
+    let cameras = json_body(get(&app, "/api/v1/cameras").await).await;
+    let id = cameras["data"][0]["id"].as_str().unwrap();
+    let preview = json_body(get(&app, &format!("/api/v1/cameras/{id}/preview")).await).await;
+    assert_eq!(
+        preview["data"],
+        json!({ "kind": "live_mp4", "mjpeg": true })
+    );
+    let path = format!("/media/v1/preview/mjpeg/{id}");
+    let head = call(&app, "HEAD", &path, None, "tauri://localhost").await;
+    assert_eq!(head.status(), StatusCode::OK);
+    assert_eq!(
+        head.headers()[header::CONTENT_TYPE],
+        "application/octet-stream"
+    );
+    assert_eq!(
+        call(&app, "GET", &path, None, "http://example.test")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        get(&mock_router(), &path).await.status(),
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

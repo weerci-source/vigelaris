@@ -4,11 +4,10 @@ import argparse
 import importlib.util
 import ipaddress
 from pathlib import Path
-import queue
 import re
+import selectors
 import subprocess
 import sys
-from threading import Thread
 from time import monotonic
 
 
@@ -47,25 +46,21 @@ def packet_counts(headers, camera, local_address):
 
 
 def wait_for_capture(process):
-    messages = queue.Queue()
-
-    def collect():
-        with process.stderr:
-            for line in process.stderr:
-                messages.put(line)
-        messages.put(None)
-
-    Thread(target=collect, daemon=True).start()
     deadline = monotonic() + 5
-    while True:
-        try:
-            line = messages.get(timeout=max(0.01, deadline - monotonic()))
-        except queue.Empty:
-            return False
-        if line is None:
-            return False
-        if "listening on" in line:
-            return "EN10MB" in line
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stderr, selectors.EVENT_READ)
+        output = bytearray()
+        while (remaining := deadline - monotonic()) > 0 and selector.select(remaining):
+            chunk = process.stderr.buffer.read1(4096)
+            if not chunk:
+                return False
+            output.extend(chunk)
+            lines = output.split(b"\n")
+            for line in lines[:-1]:
+                if b"listening on" in line:
+                    return b"EN10MB" in line
+            output = lines[-1]
+    return False
 
 
 def main():

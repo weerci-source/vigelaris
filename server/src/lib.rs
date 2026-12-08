@@ -17,8 +17,11 @@ use core_models::{CameraId, error::CoreError, keys};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
+mod live;
+mod mjpeg;
 mod preview;
 
+pub use live::{live_router, live_router_with_mjpeg};
 pub use preview::load_clip;
 
 pub const ADDRESS: SocketAddr =
@@ -55,6 +58,8 @@ pub fn router(registry: CameraRegistry) -> Router {
         .route("/api/v1/cameras/{id}", delete(remove))
         .route("/api/v1/cameras/{id}/preview", get(preview::describe))
         .route("/media/v1/preview/{id}", get(preview::serve))
+        .route("/media/v1/preview/{id}/live", get(live::serve))
+        .route("/media/v1/preview/mjpeg/{id}", get(live::serve_mjpeg))
         .fallback(|| async {
             failure(
                 StatusCode::NOT_FOUND,

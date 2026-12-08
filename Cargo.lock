@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "adapter-go2rtc"
+version = "0.1.0"
+dependencies = [
+ "core-models",
+ "core-ports",
+ "futures-util",
+ "reqwest",
+ "tokio",
+]
+
+[[package]]
 name = "adapter-mock"
 version = "0.1.0"
 dependencies = [
@@ -480,7 +491,9 @@ dependencies = [
 name = "core-ports"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "core-models",
+ "futures-core",
 ]
 
 [[package]]
@@ -3938,10 +3951,14 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vigelaris-server"
 version = "0.1.0"
 dependencies = [
+ "adapter-go2rtc",
  "adapter-mock",
  "axum",
  "core-api",
  "core-models",
+ "core-ports",
+ "futures-util",
+ "serde",
  "serde_json",
  "tokio",
  "tower",

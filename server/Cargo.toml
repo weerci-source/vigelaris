@@ -6,13 +6,17 @@ publish.workspace = true
 
 [dependencies]
 adapter-mock.workspace = true
+adapter-go2rtc.workspace = true
 core-api.workspace = true
 core-models.workspace = true
+core-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-util = { version = "0.3", default-features = false }
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors"] }
 uuid.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tower = { version = "0.5", features = ["util"] }

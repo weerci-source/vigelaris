@@ -2,7 +2,7 @@ export const errorCodes = [
   'ValidationError', 'ParseError', 'CameraError', 'InternalError', 'NetworkError', 'Unknown',
 ] as const
 export const severities = ['info', 'warning', 'error', 'critical'] as const
-export const connectionStates = ['online', 'connecting', 'reconnecting', 'offline'] as const
+export const connectionStates = ['unknown', 'online', 'connecting', 'reconnecting', 'offline'] as const
 
 export interface ApiError {
   key: string

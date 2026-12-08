@@ -1,0 +1,12 @@
+[package]
+name = "adapter-go2rtc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-models.workspace = true
+core-ports.workspace = true
+futures-util = { version = "0.3", default-features = false }
+reqwest = { version = "0.13", default-features = false }
+tokio = { version = "1", features = ["macros", "sync"] }

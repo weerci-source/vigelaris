@@ -104,8 +104,16 @@ test('resolves a synthetic preview to the fixed media origin', async t => {
     assert.equal(url, `http://127.0.0.1:4317/api/v1/cameras/${id}/preview`)
     return Response.json({ ok: true, data: { kind: 'synthetic_mp4', url: 'https://other.example' } })
   })
-  assert.equal(await requestPreview(id, new AbortController().signal),
-    `http://127.0.0.1:4317/media/v1/preview/${id}`)
+  assert.deepEqual(await requestPreview(id, new AbortController().signal),
+    { url: `http://127.0.0.1:4317/media/v1/preview/${id}` })
+
+  fetch.mock.mockImplementation(async () => Response.json({
+    ok: true, data: { kind: 'live_mp4', mjpeg: true, url: 'https://other.example' },
+  }))
+  assert.deepEqual(await requestPreview(id, new AbortController().signal), {
+    url: `http://127.0.0.1:4317/media/v1/preview/${id}/live`,
+    mjpegUrl: `http://127.0.0.1:4317/media/v1/preview/mjpeg/${id}`,
+  })
 
   fetch.mock.mockImplementation(async () => Response.json({
     ok: false,
@@ -122,4 +130,25 @@ test('applies bounded exponential backoff with jitter to preview retries', async
   assert.deepEqual([1, 2, 3].map(previewRetryDelay), [500, 1000, 2000])
   random.mock.mockImplementation(() => 0.8)
   assert.deepEqual([1, 2, 3].map(previewRetryDelay), [600, 1200, 2400])
+})
+
+test('diagnoses a live player error using the media route without retaining its body', async t => {
+  const { inspectLivePreview } = await import('../.test-build/core/preview.js')
+  const id = cameras.data[0].id
+  const requestId = 'c60583b5-a8d2-48c2-9dd7-c799f74e956f'
+  let cancelled = false
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, `http://127.0.0.1:4317/media/v1/preview/${id}/live`)
+    const body = new ReadableStream({ cancel: () => { cancelled = true } })
+    return new Response(body, { headers: { 'Content-Type': 'video/mp4; codecs="hvc1"' } })
+  })
+  const signal = new AbortController().signal
+  assert.equal(await inspectLivePreview(id, signal), 'video/mp4; codecs="hvc1"')
+  assert.equal(cancelled, true)
+  fetch.mock.mockImplementation(async () => Response.json({
+    ok: false,
+    error: { key: 'preview_unavailable', code: 'CameraError', severity: 'error', args: [], request_id: requestId },
+  }, { status: 503 }))
+  await assert.rejects(inspectLivePreview(id, signal), error =>
+    error.status === 503 && error.api.request_id === requestId)
 })

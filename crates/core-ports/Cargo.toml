@@ -6,3 +6,5 @@ publish.workspace = true
 
 [dependencies]
 core-models.workspace = true
+bytes.workspace = true
+futures-core.workspace = true

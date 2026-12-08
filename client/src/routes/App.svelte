@@ -103,7 +103,9 @@
   <main>
     <header class="page-header">
       <div>
-        <p class="muted">{t('mock_mode')}</p>
+        {#if cameras && !cameras.some(camera => camera.capabilities.live_video)}
+          <p class="muted">{t('mock_mode')}</p>
+        {/if}
         <h1>{t(section)}</h1>
       </div>
 

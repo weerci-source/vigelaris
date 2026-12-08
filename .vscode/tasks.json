@@ -9,6 +9,26 @@
       "problemMatcher": ["$rustc"]
     },
     {
+      "label": "Vigelaris · Запустить сервер живого видео",
+      "type": "process",
+      "command": "cargo",
+      "args": ["run", "--locked", "-p", "vigelaris-server"],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "VIGELARIS_LIVE_CAMERAS": "${input:liveCameras}" }
+      },
+      "linux": {
+        "options": {
+          "cwd": "${workspaceFolder}",
+          "env": {
+            "VIGELARIS_LIVE_CAMERAS": "${input:liveCameras}",
+            "VIGELARIS_MJPEG_WORKER": "${workspaceFolder}/tools/media-spike/mjpeg-worker.py"
+          }
+        }
+      },
+      "problemMatcher": ["$rustc"]
+    },
+    {
       "label": "Vigelaris · Запустить web-клиент",
       "type": "shell",
       "command": "npm",
@@ -117,6 +137,12 @@
     }
   ],
   "inputs": [
+    {
+      "id": "liveCameras",
+      "type": "promptString",
+      "description": "JSON со списком названий камер и имён потоков в локальном шлюзе",
+      "default": "[{\"name\":\"2 этаж холл\",\"stream\":\"c300-hall-test\"}]"
+    },
     {
       "id": "syntheticVideo",
       "type": "promptString",

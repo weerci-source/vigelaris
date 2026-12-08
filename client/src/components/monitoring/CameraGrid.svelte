@@ -1,6 +1,6 @@
 <script lang="ts">
   import CameraStatus from '../cameras/CameraStatus.svelte'
-  import SyntheticPreview from './SyntheticPreview.svelte'
+  import VideoPreview from './VideoPreview.svelte'
   import type { Language, Translate } from '../../core/i18n.js'
   import type { Camera } from '../../core/types.js'
 
@@ -26,8 +26,8 @@
 <ul class="camera-grid" data-layout={layout}>
   {#each visible as camera (camera.id)}
     <li class="card camera-tile">
-      {#if camera.synthetic_preview}
-        <SyntheticPreview {camera} {language} {t} />
+      {#if camera.synthetic_preview || camera.capabilities.live_video}
+        <VideoPreview {camera} {language} {t} />
       {:else}
         <div class="preview">
           <span class="viewfinder" aria-hidden="true"></span>
@@ -36,7 +36,9 @@
       {/if}
       <div class="tile-meta">
         <h2>{camera.name}</h2>
-        <CameraStatus state={camera.connection} {t} />
+        {#if !camera.capabilities.live_video}
+          <CameraStatus state={camera.connection} {t} />
+        {/if}
       </div>
     </li>
   {/each}

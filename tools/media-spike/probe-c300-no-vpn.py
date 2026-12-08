@@ -2,7 +2,10 @@
 
 import argparse
 from datetime import datetime
+from http.client import HTTPException
+from io import BytesIO
 import ipaddress
+from itertools import pairwise
 import json
 import os
 from pathlib import Path
@@ -89,12 +92,52 @@ def fetch_clip(stream, seconds, report):
                      24 * 1024 * 1024, "Фрагмент", report)
 
 
+def record_clip(stream, seconds, path, report):
+    with path.open("wb") as file:
+        return download_mp4(
+            "stream", {"src": stream, "duration": seconds, "video": "h265"},
+            64 * 1024 * 1024, "Запись", file, report,
+            idle_timeout=12, total_timeout=seconds + 20,
+        )
+
+
 def fetch_mp4(endpoint, params, limit, label, report):
+    output = BytesIO()
+    if download_mp4(endpoint, params, limit, label, output, report):
+        return output.getvalue()
+    return None
+
+
+def download_mp4(endpoint, params, limit, label, output, report, *,
+                 idle_timeout=40, total_timeout=40):
     query = urlencode(params)
     started = monotonic()
     try:
-        with HTTP.open(f"http://127.0.0.1:1984/api/{endpoint}.mp4?{query}", timeout=40) as response:
-            frame = response.read(limit + 1)
+        with HTTP.open(
+            f"http://127.0.0.1:1984/api/{endpoint}.mp4?{query}", timeout=idle_timeout
+        ) as response:
+            header = response.read(8)
+            if header[4:8] != b"ftyp":
+                report(f"{label}: ответ не прошёл проверку формата MP4.")
+                return None
+            first_byte = monotonic()
+            size = len(header)
+            output.write(header)
+            while True:
+                chunk = response.read1(min(128 * 1024, limit - size + 1))
+                if monotonic() - started > total_timeout:
+                    report(f"{label}: исчерпано время получения MP4.")
+                    return None
+                if not chunk:
+                    if response.length:
+                        report(f"{label}: локальный go2rtc прервал передачу MP4.")
+                        return None
+                    break
+                size += len(chunk)
+                if size > limit:
+                    report(f"{label}: превышено ограничение размера MP4.")
+                    return None
+                output.write(chunk)
     except HTTPError as error:
         with error:
             body = error.read(8192).decode(errors="replace").lower()
@@ -108,16 +151,13 @@ def fetch_mp4(endpoint, params, limit, label, report):
         elapsed = monotonic() - started
         report(f"{label}: HTTP {error.code}, {reason}, {elapsed:.2f} с.")
         return None
-    except (URLError, TimeoutError):
-        report(f"{label}: локальный go2rtc недоступен или не ответил вовремя.")
+    except (URLError, TimeoutError, HTTPException, ConnectionError):
+        report(f"{label}: локальный go2rtc не ответил вовремя или прервал передачу MP4.")
         return None
 
-    elapsed = monotonic() - started
-    if len(frame) > limit or frame[4:8] != b"ftyp":
-        report(f"{label}: ответ не прошёл проверку формата и размера MP4.")
-        return None
-    report(f"{label} MP4 получен: {len(frame)} байт за {elapsed:.2f} с.")
-    return frame
+    done = monotonic()
+    report(f"{label} — получено {size} байт MP4 за {done - started:.2f} с.")
+    return first_byte, done
 
 
 def check_cs2(camera, local_address, report):
@@ -139,6 +179,13 @@ def check_cs2(camera, local_address, report):
 
 
 def decode_frame(frame, report, *, min_frames=1):
+    with tempfile.TemporaryDirectory(prefix="vigelaris-c300-frame-") as directory:
+        path = Path(directory) / "keyframe.mp4"
+        path.write_bytes(frame)
+        return decode_file(path, report, min_frames=min_frames)
+
+
+def decode_file(path, report, *, min_frames=1, expected_seconds=None):
     try:
         import gi
 
@@ -150,47 +197,62 @@ def decode_frame(frame, report, *, min_frames=1):
         return False
 
     Gst.init(None)
-    with tempfile.TemporaryDirectory(prefix="vigelaris-c300-frame-") as directory:
-        path = Path(directory) / "keyframe.mp4"
-        path.write_bytes(frame)
-        try:
-            info = GstPbutils.Discoverer.new(5 * Gst.SECOND).discover_uri(path.as_uri())
-            tracks = info.get_video_streams()
-            if len(tracks) == 1:
-                track = tracks[0]
-                codec = track.get_caps().get_structure(0).get_name()
-                report(f"Видеодорожка: {codec}, {track.get_width()}×{track.get_height()}.")
-        except GLib.Error:
-            report("GStreamer Discoverer не смог прочитать параметры видеодорожки.")
+    try:
+        info = GstPbutils.Discoverer.new(5 * Gst.SECOND).discover_uri(path.as_uri())
+        tracks = info.get_video_streams()
+        if len(tracks) == 1:
+            track = tracks[0]
+            codec = track.get_caps().get_structure(0).get_name()
+            report(f"Видеодорожка: {codec}, {track.get_width()}×{track.get_height()}.")
+    except GLib.Error:
+        report("GStreamer Discoverer не смог прочитать параметры видеодорожки.")
 
-        try:
-            pipeline = Gst.parse_launch(
-                "filesrc name=input ! qtdemux ! decodebin ! "
-                "video/x-raw ! fakesink name=decoded signal-handoffs=true sync=false"
-            )
-        except GLib.Error:
-            report("Декодирование: конвейер GStreamer недоступен.")
-            return False
+    try:
+        pipeline = Gst.parse_launch(
+            "filesrc name=input ! qtdemux ! decodebin ! "
+            "video/x-raw ! fakesink name=decoded signal-handoffs=true sync=false"
+        )
+    except GLib.Error:
+        report("Декодирование: конвейер GStreamer недоступен.")
+        return False
 
-        pipeline.get_by_name("input").set_property("location", str(path))
-        decoded = []
-        pipeline.get_by_name("decoded").connect("handoff", lambda _, buffer, pad: decoded.append(buffer.pts))
-        try:
-            pipeline.set_state(Gst.State.PLAYING)
-            message = pipeline.get_bus().timed_pop_filtered(
-                8 * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
-            )
-            if message is not None and message.type == Gst.MessageType.EOS and len(decoded) >= min_frames:
-                report(f"Декодировано кадров: {len(decoded)}.")
-                timestamps = [pts for pts in decoded if pts != Gst.CLOCK_TIME_NONE]
-                if len(timestamps) > 1:
-                    span = (max(timestamps) - min(timestamps)) / Gst.SECOND
-                    report(f"Интервал между первым и последним кадром: {span:.2f} с.")
+    pipeline.get_by_name("input").set_property("location", str(path))
+    decoded = []
+    pipeline.get_by_name("decoded").connect("handoff", lambda _, buffer, pad: decoded.append(buffer.pts))
+    try:
+        pipeline.set_state(Gst.State.PLAYING)
+        message = pipeline.get_bus().timed_pop_filtered(
+            (60 if expected_seconds else 8) * Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
+        )
+        if message is not None and message.type == Gst.MessageType.EOS and len(decoded) >= min_frames:
+            report(f"Декодировано кадров: {len(decoded)}.")
+            timestamps = [pts for pts in decoded if pts != Gst.CLOCK_TIME_NONE]
+            span = 0
+            if len(timestamps) > 1:
+                span = (max(timestamps) - min(timestamps)) / Gst.SECOND
+                report(f"Интервал между первым и последним кадром: {span:.2f} с.")
+            if expected_seconds is None:
                 return True
-            report(f"Декодирование не подтверждено. Получено кадров: {len(decoded)}.")
-            return False
-        finally:
-            pipeline.set_state(Gst.State.NULL)
+            return check_recording_timestamps(timestamps, len(decoded), span,
+                                              expected_seconds, Gst.SECOND, report)
+        report(f"Декодирование не подтверждено. Получено кадров: {len(decoded)}.")
+        return False
+    finally:
+        pipeline.set_state(Gst.State.NULL)
+
+
+def check_recording_timestamps(timestamps, frame_count, span, expected_seconds, ticks_per_second, report):
+    steps = [(right - left) / ticks_per_second for left, right in pairwise(timestamps)]
+    missing = frame_count - len(timestamps)
+    non_increasing = sum(step <= 0 for step in steps)
+    gaps = sum(step > 0.5 for step in steps)
+    report(f"Максимальный интервал между соседними кадрами: {max(steps, default=0):.3f} с.")
+    report(f"Интервалов более 0,5 с: {gaps}. Без PTS: {missing}. "
+           f"Повторов или обратного хода PTS: {non_increasing}.")
+    if span < expected_seconds - 5:
+        report(f"Интервал записи короче {expected_seconds - 5} с.")
+        return False
+    return missing == 0 and non_increasing == 0 and gaps == 0
 
 
 def main():

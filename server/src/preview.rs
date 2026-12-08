@@ -7,17 +7,17 @@ use std::{
 };
 
 use axum::{
-    Json,
+    Extension, Json,
     body::Bytes,
     extract::{Path as RoutePath, State, rejection::PathRejection},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use core_api::{CameraRegistry, PreviewDto, response::DispatchResponse};
+use core_api::{CameraRegistry, PreviewDto, PreviewKind, response::DispatchResponse};
 use core_models::{CameraId, error::CoreError, keys};
 use uuid::Uuid;
 
-use crate::{failure, failure_with_camera};
+use crate::{failure, failure_with_camera, mjpeg::MjpegWorker};
 
 const MAX_CLIP_SIZE: u64 = 16 * 1024 * 1024;
 
@@ -51,13 +51,18 @@ pub fn load_clip(path: &Path) -> io::Result<Arc<[u8]>> {
 pub(crate) async fn describe(
     State(registry): State<Arc<CameraRegistry>>,
     id: Result<RoutePath<Uuid>, PathRejection>,
+    worker: Option<Extension<MjpegWorker>>,
 ) -> Response {
-    match read_clip(&registry, id) {
-        Ok(_) => Json(DispatchResponse::ok(PreviewDto {
-            kind: "synthetic_mp4",
+    let Ok(RoutePath(id)) = id else {
+        return reject_preview((None, CoreError::parse(keys::api::INVALID_ID)));
+    };
+    match registry.preview_kind(CameraId::from_uuid(id)) {
+        Ok(kind) => Json(DispatchResponse::ok(PreviewDto {
+            kind,
+            mjpeg: worker.is_some() && matches!(kind, PreviewKind::LiveMp4),
         }))
         .into_response(),
-        Err(error) => reject_preview(error),
+        Err(error) => reject_preview((Some(id), error)),
     }
 }
 
@@ -115,7 +120,7 @@ fn read_clip(
         .map_err(|error| (Some(id), error))
 }
 
-fn reject_preview((camera, error): (Option<Uuid>, CoreError)) -> Response {
+pub(crate) fn reject_preview((camera, error): (Option<Uuid>, CoreError)) -> Response {
     let status = match error.key() {
         keys::api::INVALID_ID => StatusCode::BAD_REQUEST,
         keys::camera::NOT_FOUND | keys::preview::DISABLED => StatusCode::NOT_FOUND,

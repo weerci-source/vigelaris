@@ -7,7 +7,7 @@ use core_models::{
     error::{CoreError, CoreResult},
     keys,
 };
-use core_ports::{CameraStatusProvider, PreviewSource};
+use core_ports::{CameraStatusProvider, LivePreview, LivePreviewSource, PreviewSource};
 use serde::{Deserialize, Serialize};
 
 const NAME_LIMIT: usize = 80;
@@ -30,13 +30,23 @@ pub struct CameraDto {
 
 #[derive(Debug, Serialize)]
 pub struct PreviewDto {
-    pub kind: &'static str,
+    pub kind: PreviewKind,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mjpeg: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewKind {
+    SyntheticMp4,
+    LiveMp4,
 }
 
 pub struct CameraRegistry {
     cameras: Mutex<Vec<Camera>>,
     provider: Box<dyn CameraStatusProvider>,
     preview: Option<Box<dyn PreviewSource>>,
+    live: Option<Box<dyn LivePreviewSource>>,
 }
 
 impl CameraRegistry {
@@ -45,6 +55,7 @@ impl CameraRegistry {
             cameras: Mutex::new(cameras),
             provider: Box::new(provider),
             preview: None,
+            live: None,
         }
     }
 
@@ -54,16 +65,11 @@ impl CameraRegistry {
     }
 
     pub fn preview(&self, id: CameraId) -> CoreResult<Arc<[u8]>> {
-        let camera = self
-            .cameras()?
-            .iter()
-            .find(|camera| camera.id == id)
-            .cloned()
-            .ok_or_else(|| CoreError::camera(keys::camera::NOT_FOUND))?;
-
+        let camera = self.find(id)?;
         let source = self
             .preview
             .as_ref()
+            .filter(|_| !self.supports_live(id))
             .ok_or_else(|| CoreError::camera(keys::preview::DISABLED))?;
 
         if !matches!(
@@ -74,6 +80,42 @@ impl CameraRegistry {
         }
 
         source.clip(&camera)
+    }
+
+    pub fn with_live(mut self, source: impl LivePreviewSource + 'static) -> Self {
+        self.live = Some(Box::new(source));
+        self
+    }
+
+    pub fn preview_kind(&self, id: CameraId) -> CoreResult<PreviewKind> {
+        self.find(id)?;
+        if self.supports_live(id) {
+            return Ok(PreviewKind::LiveMp4);
+        }
+        self.preview(id)?;
+        Ok(PreviewKind::SyntheticMp4)
+    }
+
+    pub async fn live_preview(&self, id: CameraId) -> CoreResult<LivePreview> {
+        self.find(id)?;
+        self.live
+            .as_ref()
+            .filter(|source| source.supports(id))
+            .ok_or_else(|| CoreError::camera(keys::preview::DISABLED))?
+            .open(id)
+            .await
+    }
+
+    fn supports_live(&self, id: CameraId) -> bool {
+        self.live.as_ref().is_some_and(|source| source.supports(id))
+    }
+
+    fn find(&self, id: CameraId) -> CoreResult<Camera> {
+        self.cameras()?
+            .iter()
+            .find(|camera| camera.id == id)
+            .cloned()
+            .ok_or_else(|| CoreError::camera(keys::camera::NOT_FOUND))
     }
 
     pub fn list(&self) -> CoreResult<Vec<CameraDto>> {
@@ -114,6 +156,9 @@ impl CameraRegistry {
             .position(|camera| camera.id == id)
             .ok_or_else(|| CoreError::camera(keys::camera::NOT_FOUND))?;
         cameras.remove(index);
+        if let Some(source) = &self.live {
+            source.disconnect(id);
+        }
         Ok(())
     }
 
@@ -124,6 +169,15 @@ impl CameraRegistry {
     }
 
     fn describe(&self, camera: Camera) -> CameraDto {
+        if self.supports_live(camera.id) {
+            return CameraDto {
+                id: camera.id,
+                name: camera.name,
+                connection: ConnectionState::Unknown,
+                capabilities: CameraCapabilities { live_video: true },
+                synthetic_preview: false,
+            };
+        }
         let status = self.provider.status(&camera);
         CameraDto {
             id: camera.id,
