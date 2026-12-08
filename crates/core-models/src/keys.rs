@@ -21,6 +21,13 @@ pub mod setup {
     pub const BOARD_NAME_DUPLICATE: &str = "setup_board_name_duplicate";
     pub const BOARD_NOT_FOUND: &str = "setup_board_not_found";
     pub const CAMERA_UNVERIFIED: &str = "setup_camera_unverified";
+    pub const XIAOMI_AUTH_FAILED: &str = "setup_xiaomi_auth_failed";
+    pub const XIAOMI_CATALOG_FAILED: &str = "setup_xiaomi_catalog_failed";
+    pub const XIAOMI_NO_LOCAL_ADDRESS: &str = "setup_xiaomi_no_local_address";
+    pub const XIAOMI_STREAM_FAILED: &str = "setup_xiaomi_stream_failed";
+    pub const XIAOMI_CLEANUP_FAILED: &str = "setup_xiaomi_cleanup_failed";
+    pub const XIAOMI_SESSION_EXPIRED: &str = "setup_xiaomi_session_expired";
+    pub const XIAOMI_INPUT_INVALID: &str = "setup_xiaomi_input_invalid";
 }
 
 pub mod api {

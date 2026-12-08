@@ -34,6 +34,8 @@ use uuid::Uuid;
 
 use crate::{failure, mjpeg::MjpegWorker};
 
+pub(crate) mod xiaomi;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
@@ -110,6 +112,7 @@ pub(crate) struct Setup {
     file: PathBuf,
     gateway: Gateway,
     state: Mutex<State>,
+    xiaomi: tokio::sync::Mutex<xiaomi::Session>,
 }
 
 #[derive(Serialize)]
@@ -138,6 +141,7 @@ pub fn desktop_router(
             cameras: settings.cameras.into_iter().map(CameraEntry::new).collect(),
             boards: settings.boards,
         }),
+        xiaomi: tokio::sync::Mutex::default(),
     });
     if migrate {
         let state = setup
@@ -297,7 +301,12 @@ impl Setup {
         })
     }
 
-    fn save_camera(&self, id: Option<CameraId>, input: CameraInput) -> CoreResult<Profile> {
+    fn save_camera(
+        &self,
+        id: Option<CameraId>,
+        input: CameraInput,
+        expected_port: Option<u16>,
+    ) -> CoreResult<Profile> {
         let name = input.name.trim().to_owned();
         if !valid_name(&name) {
             let key = if name.is_empty() {
@@ -319,6 +328,9 @@ impl Setup {
             return Err(CoreError::validation(keys::setup::ALIAS_INVALID));
         }
         let mut state = self.lock()?;
+        if expected_port.is_some_and(|port| port != state.port) {
+            return Err(CoreError::validation(keys::setup::XIAOMI_SESSION_EXPIRED));
+        }
         let mut settings = state.snapshot();
         let index = id
             .map(|id| {
@@ -711,7 +723,9 @@ pub(crate) async fn create(
     extension: SetupExtension,
     input: Result<Json<CameraInput>, JsonRejection>,
 ) -> Response {
-    respond((|| setup(extension)?.save_camera(None, json_input(input)?))())
+    respond((|| {
+        setup(extension)?.save_camera(None, json_input(input)?, None)
+    })())
 }
 
 pub(crate) async fn update(
@@ -720,7 +734,7 @@ pub(crate) async fn update(
     input: Result<Json<CameraInput>, JsonRejection>,
 ) -> Response {
     respond((|| {
-        setup(extension)?.save_camera(Some(id_from_path(id)?), json_input(input)?)
+        setup(extension)?.save_camera(Some(id_from_path(id)?), json_input(input)?, None)
     })())
 }
 

@@ -24,7 +24,7 @@ function isBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
 }
 
-function isProfile(value: unknown): value is CameraProfile {
+export function isProfile(value: unknown): value is CameraProfile {
   return isRecord(value) && typeof value.id === 'string'
     && typeof value.name === 'string' && typeof value.stream === 'string'
     && (value.board_id === null || typeof value.board_id === 'string')

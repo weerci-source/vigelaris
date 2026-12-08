@@ -69,6 +69,22 @@ pub fn router(registry: CameraRegistry) -> Router {
         .route("/api/v1/cameras/{id}/preview", get(preview::describe))
         .route("/api/v1/setup", get(setup::describe).put(setup::network))
         .route(
+            "/api/v1/setup/xiaomi/auth",
+            axum::routing::post(setup::xiaomi::auth),
+        )
+        .route(
+            "/api/v1/setup/xiaomi/accounts",
+            get(setup::xiaomi::accounts),
+        )
+        .route(
+            "/api/v1/setup/xiaomi/catalog",
+            axum::routing::post(setup::xiaomi::catalog),
+        )
+        .route(
+            "/api/v1/setup/xiaomi/import",
+            axum::routing::post(setup::xiaomi::import),
+        )
+        .route(
             "/api/v1/setup/boards",
             axum::routing::post(setup::create_board),
         )

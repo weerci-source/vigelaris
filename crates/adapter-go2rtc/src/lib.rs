@@ -10,6 +10,9 @@ use futures_util::stream::unfold;
 use reqwest::{Client, StatusCode, Url, header, redirect::Policy};
 use tokio::sync::{Semaphore, watch};
 
+mod xiaomi;
+pub use xiaomi::{XiaomiAuth, XiaomiDevice, XiaomiStep};
+
 const MAX_VIEWERS: usize = 32;
 
 struct Binding {
@@ -26,6 +29,7 @@ pub struct Go2rtcPreview {
 
 pub struct Gateway {
     client: Client,
+    control: Client,
     viewers: Arc<Semaphore>,
 }
 
@@ -40,6 +44,13 @@ impl Gateway {
             .map_err(|_| CoreError::internal("could not initialize local media client"))?;
         Ok(Self {
             client,
+            control: Client::builder()
+                .no_proxy()
+                .redirect(Policy::none())
+                .connect_timeout(Duration::from_secs(2))
+                .timeout(Duration::from_secs(55))
+                .build()
+                .map_err(|_| CoreError::internal("could not initialize local gateway controls"))?,
             viewers: Arc::new(Semaphore::new(MAX_VIEWERS)),
         })
     }

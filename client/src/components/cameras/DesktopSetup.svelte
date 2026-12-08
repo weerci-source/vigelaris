@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import ConfirmDialog from '../ui/ConfirmDialog.svelte'
   import CameraStatus from './CameraStatus.svelte'
+  import XiaomiSetup from './XiaomiSetup.svelte'
   import { checkProfile, getSetup, importStreams, loadStreams, placeCamera, removeProfile, saveGateway, saveProfile, type Board, type CameraProfile } from '../../core/setup.js'
   import { translateError, type Language, type Translate } from '../../core/i18n.js'
   import { toApiError } from '../../core/transport.js'
@@ -132,6 +133,11 @@
     })
   }
 
+  async function addXiaomiProfile(profile: CameraProfile) {
+    if (!profiles.some(item => item.id === profile.id)) profiles = [...profiles, profile]
+    await onchanged()
+  }
+
   function check(profile: CameraProfile) {
     void run(async () => {
       try {
@@ -242,6 +248,11 @@
         </div>
       {/if}
     </section>
+
+    <details class="card panel">
+      <summary>{t('xiaomi_title')}</summary>
+      <XiaomiSetup {language} {t} onprofile={addXiaomiProfile} />
+    </details>
 
     {#if accessTarget}
       <section class="card panel" aria-labelledby={`${formId}-access-title`}>

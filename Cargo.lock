@@ -10,6 +10,7 @@ dependencies = [
  "core-ports",
  "futures-util",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -2665,6 +2666,7 @@ dependencies = [
  "pin-project-lite",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-util",
