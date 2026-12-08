@@ -1,5 +1,6 @@
 {
   "productName": "Vigelaris",
+  "mainBinaryName": "vigelaris",
   "version": "0.1.0",
   "identifier": "local.vigelaris.dev",
   "build": {
@@ -19,12 +20,18 @@
     }],
     "security": {
       "capabilities": [],
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src http://127.0.0.1:4317/media/v1/preview/; connect-src http://127.0.0.1:4317; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src http://127.0.0.1:4318/media/v1/preview/; connect-src http://127.0.0.1:4318; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "devCsp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src http://127.0.0.1:4317/media/v1/preview/; connect-src http://127.0.0.1:4317 ws://127.0.0.1:1420; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.png"]
+    "active": true,
+    "category": "Utility",
+    "shortDescription": "Локальный мониторинг камер",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installerIcon": "icons/icon.ico" }
+    }
   }
 }

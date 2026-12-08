@@ -4,11 +4,16 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "vigelaris"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+vigelaris-server = { path = "../server" }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

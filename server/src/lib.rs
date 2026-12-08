@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{io, net::SocketAddr, sync::Arc};
 
 use adapter_mock::{MockCameraProvider, SyntheticPreview};
 use axum::{
@@ -26,7 +26,9 @@ pub use preview::load_clip;
 
 pub const ADDRESS: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 4317);
-const HOST: &str = "127.0.0.1:4317";
+pub const DESKTOP_ADDRESS: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 4318);
+const HOSTS: [&str; 2] = ["127.0.0.1:4317", "127.0.0.1:4318"];
 const ORIGINS: [&str; 3] = [
     "http://127.0.0.1:1420",
     "tauri://localhost",
@@ -80,7 +82,10 @@ pub fn router(registry: CameraRegistry) -> Router {
 
 async fn local_request(request: Request, next: Next) -> Response {
     let headers = request.headers();
-    let host_ok = headers.get(header::HOST).is_some_and(|host| host == HOST);
+    let host_ok = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .is_some_and(|host| HOSTS.contains(&host));
     let origin_ok = headers
         .get(header::ORIGIN)
         .is_none_or(|origin| ORIGINS.iter().any(|allowed| origin == *allowed));
@@ -97,6 +102,11 @@ async fn local_request(request: Request, next: Next) -> Response {
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+pub async fn serve_desktop(listener: std::net::TcpListener, app: Router) -> io::Result<()> {
+    let listener = tokio::net::TcpListener::from_std(listener)?;
+    axum::serve(listener, app).await
 }
 
 async fn list(State(registry): State<Arc<CameraRegistry>>) -> Response {

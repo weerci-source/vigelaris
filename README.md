@@ -69,6 +69,8 @@ VIGELARIS_LIVE_CAMERAS='[{"name":"2 этаж холл","stream":"c300-hall-test"
 
 Для клиента без поддержки исходного потока можно включить запасной просмотр JPEG. Задача VS Code на Linux задаёт `VIGELARIS_MJPEG_WORKER` абсолютным путём к `tools/media-spike/mjpeg-worker.py`. Ему нужны Python GI и GStreamer с декодером исходного видео, `qtdemux`, `jpegenc` и `appsink`.
 
+Для самостоятельного запуска используй настольную сборку Vigelaris. [Сборка пакета MX Linux и установщика Windows](docs/releases.md)
+
 ## Маршрутизация Xiaomi
 
 Задача VS Code **Vigelaris · Маршрутизация Xiaomi** открывает локальную утилиту для MX Linux. Она позволяет проверить, включить и снять прямые IPv4-маршруты к Xiaomi при работающем VPN. [Инструкция и команды терминала](docs/xiaomi-routing.md).

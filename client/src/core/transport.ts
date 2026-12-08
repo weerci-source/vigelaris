@@ -1,6 +1,8 @@
 import { isApiError, isRecord, type ApiError } from './types.js'
 
-export const serverOrigin = 'http://127.0.0.1:4317'
+const bundledDesktop = typeof location !== 'undefined'
+  && (location.protocol === 'tauri:' || location.hostname === 'tauri.localhost')
+export const serverOrigin = bundledDesktop ? 'http://127.0.0.1:4318' : 'http://127.0.0.1:4317'
 const baseUrl = `${serverOrigin}/api/v1`
 
 export class ApiCallError extends Error {

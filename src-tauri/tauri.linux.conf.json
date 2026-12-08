@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["deb"],
+    "resources": { "../tools/media-spike/mjpeg-worker.py": "mjpeg-worker.py" }
+  }
+}

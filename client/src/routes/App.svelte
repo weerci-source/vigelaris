@@ -3,13 +3,15 @@
   import CameraRegistry from '../components/cameras/CameraRegistry.svelte'
   import CameraGrid from '../components/monitoring/CameraGrid.svelte'
   import NotificationCenter from '../components/ui/NotificationCenter.svelte'
+  import NavIcon from '../components/ui/NavIcon.svelte'
   import { listCameras } from '../core/cameras.js'
   import { translator, translateError, type Language } from '../core/i18n.js'
   import { toApiError } from '../core/transport.js'
   import { isMember, type ApiError, type Camera } from '../core/types.js'
 
   const themes = ['system', 'light', 'dark'] as const
-  const sections = ['monitoring', 'cameras'] as const
+  const sections = ['monitoring', 'cameras', 'archive', 'recording', 'diagnostics', 'settings'] as const
+  const secondary = ['recording', 'diagnostics'] as const
 
   let darkPreference = $state(false)
   let preferencesLoaded = $state(false)
@@ -23,6 +25,8 @@
   let loadError = $state<ApiError>()
   let operationError = $state<ApiError>()
   let visibleError = $derived(operationError ?? loadError)
+  let online = $derived(cameras?.filter(camera => camera.connection === 'online' && !camera.capabilities.live_video).length ?? 0)
+  let liveConfigured = $derived(cameras?.filter(camera => camera.capabilities.live_video).length ?? 0)
   let refreshSignal: AbortController | undefined
 
   onMount(() => {
@@ -84,32 +88,49 @@
 <svelte:window onhashchange={syncNavigation} />
 
 <div class="shell">
-  <aside class="sidebar">
+  <header class="app-bar">
     <a class="brand" href="#monitoring">
-      <span class="brand-mark" aria-hidden="true">V</span>
+      <img class="brand-mark" src="/vigelaris.svg" alt="" width="32" height="32" />
       Vigelaris
     </a>
+  </header>
+  <aside class="sidebar">
     <nav aria-label={t('navigation')}>
       {#each sections as item}
-        <a href={`#${item}`} aria-current={section === item ? 'page' : undefined}>{t(item)}</a>
+        <a href={`#${item}`} class:secondary={isMember(secondary, item)}
+          aria-current={section === item ? 'page' : undefined}>
+          <NavIcon name={item} />
+          <span>{t(item)}</span>
+        </a>
       {/each}
     </nav>
-    <div class="server-status" role="status">
-      <span class="status-dot" class:ready={!loading && !loadError} aria-hidden="true"></span>
-      {t(loading ? 'server_checking' : loadError ? 'server_unavailable' : 'server_ready')}
-    </div>
   </aside>
 
   <main>
     <header class="page-header">
       <div>
-        {#if cameras && !cameras.some(camera => camera.capabilities.live_video)}
-          <p class="muted">{t('mock_mode')}</p>
-        {/if}
         <h1>{t(section)}</h1>
+        {#if section === 'monitoring' && cameras}
+          <p class="muted overview">
+            {liveConfigured ? t('live_configured', String(liveConfigured)) : t('demo_online', String(online), String(cameras.length))}
+          </p>
+        {/if}
       </div>
+      {#if section === 'monitoring' || section === 'cameras' || section === 'diagnostics'}
+        <button type="button" class="btn refresh-button" disabled={loading || mutating} onclick={refresh}>
+          {t(loading ? 'refreshing' : 'refresh')}
+        </button>
+      {/if}
+    </header>
 
-      <div class="toolbar preferences">
+    <NotificationCenter
+      message={visibleError ? translateError(visibleError, language) : undefined}
+      detail={visibleError?.request_id ? t('request_id', visibleError.request_id) : undefined}
+      dismissal={operationError ? { label: t('close'), action: () => { operationError = undefined } } : undefined}
+    />
+
+    {#if section === 'settings'}
+      <div class="card preferences toolbar">
         <label for="theme">{t('theme')}</label>
         <select id="theme" class="select" bind:value={theme}>
           {#each themes as value}
@@ -122,21 +143,21 @@
           <option value="en" lang="en">English</option>
         </select>
       </div>
-    </header>
-
-    <div class="toolbar refresh-bar">
-      <button type="button" class="btn" disabled={loading || mutating} onclick={refresh}>
-        {t(loading ? 'refreshing' : 'refresh')}
-      </button>
-    </div>
-
-    <NotificationCenter
-      message={visibleError ? translateError(visibleError, language) : undefined}
-      detail={visibleError?.request_id ? t('request_id', visibleError.request_id) : undefined}
-      dismissal={operationError ? { label: t('close'), action: () => { operationError = undefined } } : undefined}
-    />
-
-    {#if !cameras && loading}
+      <div class="toolbar mobile-section-links">
+        {#each secondary as item}
+          <a class="btn" href={`#${item}`}>{t(item)}</a>
+        {/each}
+      </div>
+    {:else if section === 'archive' || section === 'recording'}
+      <p class="card module-state">{t(section === 'archive' ? 'archive_unavailable' : 'recording_unavailable')}</p>
+    {:else if section === 'diagnostics'}
+      <dl class="card module-state diagnostics-list">
+        <dt>{t('diagnostics_server')}</dt>
+        <dd>{t(loading ? 'server_checking' : loadError ? 'server_unavailable' : 'server_ready')}</dd>
+        <dt>{t('cameras')}</dt>
+        <dd>{cameras?.length ?? '—'}</dd>
+      </dl>
+    {:else if !cameras && loading}
       <p role="status">{t('loading')}</p>
     {:else if cameras}
       {#if section === 'cameras'}
@@ -159,4 +180,9 @@
       {/if}
     {/if}
   </main>
+  <footer class="server-status" role="status">
+    <span class="status-dot" class:ready={!loading && !loadError} aria-hidden="true"></span>
+    {t(loading ? 'server_checking' : loadError ? 'server_unavailable' : 'server_ready')}
+    {#if cameras && !liveConfigured}<span class="footer-mode">{t('mock_mode')}</span>{/if}
+  </footer>
 </div>
