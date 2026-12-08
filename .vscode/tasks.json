@@ -74,6 +74,25 @@
       "problemMatcher": []
     },
     {
+      "label": "Vigelaris · Запустить сервер с синтетическим видео",
+      "type": "process",
+      "command": "cargo",
+      "args": ["run", "--locked", "-p", "vigelaris-server"],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "VIGELARIS_DEMO_VIDEO": "${input:syntheticVideo}" }
+      },
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Vigelaris · Маршрутизация Xiaomi",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": ["-B", "tools/xiaomi-routing/gui.py"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "Vigelaris · Clippy",
       "type": "process",
       "command": "cargo",
@@ -95,6 +114,13 @@
       "args": ["run", "build"],
       "options": { "cwd": "${workspaceFolder}/client" },
       "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "syntheticVideo",
+      "type": "promptString",
+      "description": "Абсолютный путь к сгенерированному single-h264.mp4"
     }
   ]
 }

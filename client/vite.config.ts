@@ -10,12 +10,12 @@ export default defineConfig({
   server: {
     ...address,
     headers: {
-      'Content-Security-Policy': `${csp}; style-src 'self' 'unsafe-inline'; connect-src ${api} ws://127.0.0.1:1420`,
+      'Content-Security-Policy': `${csp}; style-src 'self' 'unsafe-inline'; media-src ${api}/media/v1/preview/; connect-src ${api} ws://127.0.0.1:1420`,
     },
   },
   preview: {
     ...address,
-    headers: { 'Content-Security-Policy': `${csp}; style-src 'self'; connect-src ${api}` },
+    headers: { 'Content-Security-Policy': `${csp}; style-src 'self'; media-src ${api}/media/v1/preview/; connect-src ${api}` },
   },
   build: { sourcemap: true, target: ['es2022', 'safari16.4'] },
 })

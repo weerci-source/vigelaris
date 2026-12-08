@@ -153,7 +153,7 @@
           <a class="btn" href="#cameras">{t('manage_cameras')}</a>
         </div>
       {:else}
-        <CameraGrid {cameras} {t} />
+        <CameraGrid {cameras} {language} {t} />
       {/if}
     {/if}
   </main>

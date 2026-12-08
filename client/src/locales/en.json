@@ -55,5 +55,20 @@
   "client_timeout": "The server did not respond in time.",
   "client_aborted": "The request was cancelled.",
   "client_malformed_response": "The server response has an unexpected format.",
-  "client_internal_error": "An internal client error occurred."
+  "client_internal_error": "An internal client error occurred.",
+  "synthetic_video": "Synthetic video",
+  "synthetic_video_name": "Synthetic video for “{0}”",
+  "preview_play": "Open",
+  "preview_play_name": "Open synthetic video for “{0}”",
+  "preview_stop": "Close",
+  "preview_stop_name": "Close video for “{0}”",
+  "preview_retry": "Retry",
+  "preview_retry_name": "Retry video for “{0}”",
+  "preview_loading": "Opening video…",
+  "preview_retrying": "Reconnecting, attempt {0} of {1}…",
+  "preview_disabled": "Synthetic preview is disabled.",
+  "preview_unavailable": "Video for this camera is currently unavailable.",
+  "preview_range_invalid": "The requested video range is unavailable.",
+  "client_preview_playback": "The client could not play the video.",
+  "client_preview_stalled": "Playback stalled."
 }

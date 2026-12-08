@@ -96,3 +96,30 @@ test('missing translations and unexpected errors use safe text', async () => {
     assert.equal(translateError(toApiError(new Error('private-path')), language), dictionary.client_internal_error)
   }
 })
+
+test('resolves a synthetic preview to the fixed media origin', async t => {
+  const { requestPreview } = await import('../.test-build/core/preview.js')
+  const id = cameras.data[0].id
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, `http://127.0.0.1:4317/api/v1/cameras/${id}/preview`)
+    return Response.json({ ok: true, data: { kind: 'synthetic_mp4', url: 'https://other.example' } })
+  })
+  assert.equal(await requestPreview(id, new AbortController().signal),
+    `http://127.0.0.1:4317/media/v1/preview/${id}`)
+
+  fetch.mock.mockImplementation(async () => Response.json({
+    ok: false,
+    error: { key: 'preview_unavailable', code: 'CameraError', severity: 'error', args: [] },
+  }, { status: 503 }))
+  await assert.rejects(requestPreview(id, new AbortController().signal),
+    error => error.status === 503 && error.api.key === 'preview_unavailable')
+})
+
+test('applies bounded exponential backoff with jitter to preview retries', async t => {
+  const { maxPreviewRetries, previewRetryDelay } = await import('../.test-build/core/preview.js')
+  const random = t.mock.method(Math, 'random', () => 0)
+  assert.equal(maxPreviewRetries, 3)
+  assert.deepEqual([1, 2, 3].map(previewRetryDelay), [500, 1000, 2000])
+  random.mock.mockImplementation(() => 0.8)
+  assert.deepEqual([1, 2, 3].map(previewRetryDelay), [600, 1200, 2400])
+})

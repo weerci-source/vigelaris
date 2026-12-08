@@ -21,8 +21,16 @@ pub mod api {
     pub const FORBIDDEN: &str = "api_forbidden";
 }
 
+pub mod preview {
+    pub const DISABLED: &str = "preview_disabled";
+    pub const UNAVAILABLE: &str = "preview_unavailable";
+    pub const RANGE_INVALID: &str = "preview_range_invalid";
+}
+
 pub mod client {
     pub const NETWORK: &str = "client_network_error";
+    pub const PREVIEW_PLAYBACK: &str = "client_preview_playback";
+    pub const PREVIEW_STALLED: &str = "client_preview_stalled";
     pub const TIMEOUT: &str = "client_timeout";
     pub const ABORTED: &str = "client_aborted";
     pub const MALFORMED_RESPONSE: &str = "client_malformed_response";

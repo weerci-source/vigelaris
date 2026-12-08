@@ -33,3 +33,18 @@ impl CameraStatusProvider for MockCameraProvider {
         }
     }
 }
+
+/// The same generated clip can be shared by multiple virtual cameras.
+pub struct SyntheticPreview(std::sync::Arc<[u8]>);
+
+impl SyntheticPreview {
+    pub fn new(clip: std::sync::Arc<[u8]>) -> Self {
+        Self(clip)
+    }
+}
+
+impl core_ports::PreviewSource for SyntheticPreview {
+    fn clip(&self, _camera: &Camera) -> core_models::error::CoreResult<std::sync::Arc<[u8]>> {
+        Ok(self.0.clone())
+    }
+}

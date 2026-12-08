@@ -1,13 +1,13 @@
 pub mod response;
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use core_models::{
     Camera, CameraCapabilities, CameraId, ConnectionState,
     error::{CoreError, CoreResult},
     keys,
 };
-use core_ports::CameraStatusProvider;
+use core_ports::{CameraStatusProvider, PreviewSource};
 use serde::{Deserialize, Serialize};
 
 const NAME_LIMIT: usize = 80;
@@ -24,11 +24,19 @@ pub struct CameraDto {
     pub name: String,
     pub connection: ConnectionState,
     pub capabilities: CameraCapabilities,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub synthetic_preview: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PreviewDto {
+    pub kind: &'static str,
 }
 
 pub struct CameraRegistry {
     cameras: Mutex<Vec<Camera>>,
     provider: Box<dyn CameraStatusProvider>,
+    preview: Option<Box<dyn PreviewSource>>,
 }
 
 impl CameraRegistry {
@@ -36,7 +44,36 @@ impl CameraRegistry {
         Self {
             cameras: Mutex::new(cameras),
             provider: Box::new(provider),
+            preview: None,
         }
+    }
+
+    pub fn with_preview(mut self, source: impl PreviewSource + 'static) -> Self {
+        self.preview = Some(Box::new(source));
+        self
+    }
+
+    pub fn preview(&self, id: CameraId) -> CoreResult<Arc<[u8]>> {
+        let camera = self
+            .cameras()?
+            .iter()
+            .find(|camera| camera.id == id)
+            .cloned()
+            .ok_or_else(|| CoreError::camera(keys::camera::NOT_FOUND))?;
+
+        let source = self
+            .preview
+            .as_ref()
+            .ok_or_else(|| CoreError::camera(keys::preview::DISABLED))?;
+
+        if !matches!(
+            self.provider.status(&camera).connection,
+            ConnectionState::Online
+        ) {
+            return Err(CoreError::camera(keys::preview::UNAVAILABLE));
+        }
+
+        source.clip(&camera)
     }
 
     pub fn list(&self) -> CoreResult<Vec<CameraDto>> {
@@ -93,6 +130,7 @@ impl CameraRegistry {
             name: camera.name,
             connection: status.connection,
             capabilities: status.capabilities,
+            synthetic_preview: self.preview.is_some(),
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, sync::Arc};
 
-use adapter_mock::MockCameraProvider;
+use adapter_mock::{MockCameraProvider, SyntheticPreview};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Request, State, rejection::JsonRejection},
@@ -16,6 +16,10 @@ use core_api::{
 use core_models::{CameraId, error::CoreError, keys};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
+
+mod preview;
+
+pub use preview::load_clip;
 
 pub const ADDRESS: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 4317);
@@ -33,15 +37,24 @@ pub fn mock_router() -> Router {
     ))
 }
 
+pub fn synthetic_router(clip: Arc<[u8]>) -> Router {
+    router(
+        CameraRegistry::new(MockCameraProvider::cameras(), MockCameraProvider)
+            .with_preview(SyntheticPreview::new(clip)),
+    )
+}
+
 pub fn router(registry: CameraRegistry) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(ORIGINS.map(HeaderValue::from_static))
-        .allow_methods([Method::GET, Method::POST, Method::DELETE])
-        .allow_headers([header::CONTENT_TYPE]);
+        .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE, header::RANGE]);
 
     Router::new()
         .route("/api/v1/cameras", get(list).post(add))
         .route("/api/v1/cameras/{id}", delete(remove))
+        .route("/api/v1/cameras/{id}/preview", get(preview::describe))
+        .route("/media/v1/preview/{id}", get(preview::serve))
         .fallback(|| async {
             failure(
                 StatusCode::NOT_FOUND,
@@ -140,15 +153,22 @@ fn registry_failure(error: CoreError) -> Response {
 }
 
 fn failure(status: StatusCode, error: CoreError) -> Response {
+    failure_with_camera(status, error, None)
+}
+
+fn failure_with_camera(status: StatusCode, error: CoreError, camera: Option<Uuid>) -> Response {
     let request_id = Uuid::new_v4();
+    let context = camera
+        .map(|id| format!(" operation=preview camera_id={id}"))
+        .unwrap_or_default();
     let key = error.key();
     if let Some(message) = error.technical_message() {
         eprintln!(
-            "request_id={request_id} status={status} key={key} at {}: {message}",
+            "request_id={request_id} status={status} key={key}{context} at {}: {message}",
             error.location()
         );
     } else {
-        eprintln!("request_id={request_id} status={status} key={key}");
+        eprintln!("request_id={request_id} status={status} key={key}{context}");
     }
 
     let mut api = ApiError::from(&error);

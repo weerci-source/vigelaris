@@ -1,9 +1,10 @@
 <script lang="ts">
   import CameraStatus from '../cameras/CameraStatus.svelte'
-  import type { Translate } from '../../core/i18n.js'
+  import SyntheticPreview from './SyntheticPreview.svelte'
+  import type { Language, Translate } from '../../core/i18n.js'
   import type { Camera } from '../../core/types.js'
 
-  let { cameras, t }: { cameras: Camera[]; t: Translate } = $props()
+  let { cameras, language, t }: { cameras: Camera[]; language: Language; t: Translate } = $props()
   const layouts = ['auto', '1', '4', '9', '16'] as const
   let layout: typeof layouts[number] = $state('auto')
   let page = $state(1)
@@ -25,10 +26,14 @@
 <ul class="camera-grid" data-layout={layout}>
   {#each visible as camera (camera.id)}
     <li class="card camera-tile">
-      <div class="preview">
-        <span class="viewfinder" aria-hidden="true"></span>
-        <span>{t(camera.capabilities.live_video ? 'video_unavailable' : 'mock_preview')}</span>
-      </div>
+      {#if camera.synthetic_preview}
+        <SyntheticPreview {camera} {language} {t} />
+      {:else}
+        <div class="preview">
+          <span class="viewfinder" aria-hidden="true"></span>
+          <span>{t(camera.capabilities.live_video ? 'video_unavailable' : 'mock_preview')}</span>
+        </div>
+      {/if}
       <div class="tile-meta">
         <h2>{camera.name}</h2>
         <CameraStatus state={camera.connection} {t} />

@@ -19,6 +19,7 @@ export interface Camera {
   name: string
   connection: typeof connectionStates[number]
   capabilities: { live_video: boolean }
+  synthetic_preview?: boolean
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,4 +49,5 @@ export function isCamera(value: unknown): value is Camera {
     && isMember(connectionStates, value.connection)
     && isRecord(value.capabilities)
     && typeof value.capabilities.live_video === 'boolean'
+    && (value.synthetic_preview === undefined || typeof value.synthetic_preview === 'boolean')
 }

@@ -55,5 +55,20 @@
   "client_timeout": "Сервер не ответил вовремя.",
   "client_aborted": "Запрос отменён.",
   "client_malformed_response": "Ответ сервера имеет неожиданный формат.",
-  "client_internal_error": "Произошла внутренняя ошибка клиента."
+  "client_internal_error": "Произошла внутренняя ошибка клиента.",
+  "synthetic_video": "Синтетическое видео",
+  "synthetic_video_name": "Синтетическое видео камеры «{0}»",
+  "preview_play": "Открыть",
+  "preview_play_name": "Открыть синтетическое видео камеры «{0}»",
+  "preview_stop": "Закрыть",
+  "preview_stop_name": "Закрыть видео камеры «{0}»",
+  "preview_retry": "Повторить",
+  "preview_retry_name": "Повторить просмотр камеры «{0}»",
+  "preview_loading": "Открываем видео…",
+  "preview_retrying": "Переподключение, попытка {0} из {1}…",
+  "preview_disabled": "Синтетический просмотр выключен.",
+  "preview_unavailable": "Видео этой камеры сейчас недоступно.",
+  "preview_range_invalid": "Запрошен недоступный диапазон видео.",
+  "client_preview_playback": "Клиенту не удалось воспроизвести видео.",
+  "client_preview_stalled": "Воспроизведение остановилось."
 }

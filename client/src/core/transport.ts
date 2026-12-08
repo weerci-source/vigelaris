@@ -1,6 +1,7 @@
 import { isApiError, isRecord, type ApiError } from './types.js'
 
-const baseUrl = 'http://127.0.0.1:4317/api/v1'
+export const serverOrigin = 'http://127.0.0.1:4317'
+const baseUrl = `${serverOrigin}/api/v1`
 
 export class ApiCallError extends Error {
   constructor(public readonly api: ApiError, public readonly status?: number) {
